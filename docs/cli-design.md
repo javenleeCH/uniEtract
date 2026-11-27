@@ -62,11 +62,11 @@
 | `dsl.rs` + `dsl.pest` | 管道解析：grammar 管结构，Rust 侧管阶段名与字面量 |
 | `stage/{jq,xpath,regex,mod}.rs` | 9 阶段的具体实现 |
 | `engine.rs` | `Pipeline` / `Relay`：阶段间统一数据模型传递 |
-| `model.rs` | `Item`、`Origin`（含 `captures`）、`ItemSink` |
+| `model.rs` | `Item`、`Origin`（含 `captures`）、`ItemSink`、`slash_normalize`（对外路径统一正斜杠） |
 | `types.rs` | `Limits`：体积与结果数上限 |
 | `markup.rs` | XML / HTML 容错树、命名空间绑定 |
-| `discover.rs` | 路径参数展开、默认忽略表、fuzzy / exclude 过滤、`Input` |
-| `pathspec.rs` | `--path-spec` 编译与段级 frontier 遍历（见 `docs/path-spec-design.md`） |
+| `discover.rs` | 路径参数展开、默认忽略表、fuzzy / exclude / path-regex 过滤、`--root` 锚定、`Input` |
+| `pathspec.rs` | `--path-spec` 编译与段级 frontier 遍历（见 `docs/path-spec-design.md`）、`--sort-by` 排序 |
 | `source.rs` | 输入源打开、BOM / 编码探测、转码、二进制检测、体积限流 |
 | `input.rs` | 按格式切成记录流，附加 `Origin` 溯源 |
 | `output.rs` | `-O jsonl/text/json` 三态输出、`--max-results` 触顶即停、`abandon()` |
@@ -127,29 +127,29 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 **编码**（`Encoding`）：`utf-8` / `utf-16le` / `utf-16be` / `gbk` / `gb18030` / `auto`。BOM 探测与非 UTF-8 转码在 `source.rs`；转码前原始字节受 `--max-input-size` 限制，转码后不再二次判拒以避免解码膨胀误伤。二进制输入默认跳过并告警，`--force-text` 可绕过。
 
-**输入发现**：路径参数支持文件、目录、glob 与 `-`；默认忽略表为 `.git` / `.hg` / `.svn` / `target` / `node_modules` / `.venv` / `__pycache__` / `.trae`；`--no-default-ignore` 关闭，`--exclude` 追加排除 glob，`--fuzzy` 做路径模糊过滤，`--max-depth` 限制递归深度，`--strict` 让首个文件错误即停。`--path-spec` 与位置参数互斥，且 `--max-depth` 在该模式下输出一条忽略告警。
+**输入发现**：路径参数支持文件、目录、glob 与 `-`；默认忽略表为 `.git` / `.hg` / `.svn` / `target` / `node_modules` / `.venv` / `__pycache__` / `.trae`；`--no-default-ignore` 关闭，`--exclude` 追加排除 glob，`--fuzzy` 做路径模糊过滤，`--max-depth` 限制递归深度，`--strict` 让首个文件错误即停。`--path-spec` 与位置参数互斥，且 `--max-depth` 在该模式下输出一条忽略告警。`--path-regex` 对归一化相对路径做后置正则过滤（可重复、全匹配，不剪枝）；`--root` 设定发现基准目录，位置参数与 `--path-spec` 共用；`--path-spec` 的结果可用 `--sort-by CAPTURE[:num]` 按捕获排序。发现的文件被 `--fuzzy`/`--path-regex` 全部滤掉时输出结果影响型告警 `no input files left after --fuzzy/--path-regex filtering`，不再静默退出。
 
 **输出**：三态 `OutputSink`；`-O json` 遇 `max_results` 触顶时 `abandon()` 保证不吐残缺数组；`--compact` 关闭 pretty printing。
 
 ## 7. 测试与门禁
 
-Rust 测试共 **179 项**：
+Rust 测试共 **182 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
 | `src/*` 内嵌单测 | 93 | 各模块单元行为，含 `pathspec.rs` 11 项 |
 | `tests/agent.rs` | 23 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format |
-| `tests/cli.rs` | 37 | 端到端管道、格式、错误码、编码、path-regex/root、check()、`--help` 文案 |
+| `tests/cli.rs` | 38 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案 |
 | `tests/jq_compat.rs` | 3 | jq 兼容性夹具 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |
-| `tests/pathspec.rs` | 9 | `--path-spec` CLI 端到端 + `captures()` 注入 + `--sort-by` |
+| `tests/pathspec.rs` | 11 | `--path-spec` CLI 端到端、`captures()` 注入、`--sort-by`、`--root` 锚定 |
 | `tests/pathspec_scenario.rs` | 8 | NativeHeap 12 夹具的 8 项场景断言 |
 
 工程门禁：
 
 - `sample/smoke.py` 45 条冒烟；`sample/export_cases.py --check` 保证 `sample/CASES.md` 与用例同步。
 - `.github/scripts/check_contract_docs.py`：断言必需文件存在、扫描过期契约文案、校验 12 个 NativeHeap 夹具。
-- `.github/scripts/check_test_count.py`：以 `cargo test -- --list` 的汇总行统计测试数并锚定 179。
+- `.github/scripts/check_test_count.py`：以 `cargo test -- --list` 的汇总行统计测试数并锚定 182。
 - `.github/scripts/check_fuzz_manifest.py`：`cargo metadata --manifest-path fuzz/Cargo.toml --locked --format-version 1`。
 - `.github/workflows/ci.yml`：双 OS `verify`（fmt / clippy `-D warnings` / test / release / smoke / 三个 Python 门禁）与 Rust 1.88 `msrv` job；工具链固定为 1.88，避免 `-D warnings` 被新 lint 破坏；无 `python -c` 内联，bash 与 pwsh 行为一致。
 

@@ -47,6 +47,14 @@ impl Compiled {
     pub fn segment_count(&self) -> usize {
         self.segments.len()
     }
+
+    /// Every capture name the spec can produce, across all segments,
+    /// including nested named groups. Backs the `--sort-by` existence check.
+    pub fn capture_names(&self) -> impl Iterator<Item = &str> {
+        self.segments
+            .iter()
+            .flat_map(|segment| segment.captures.iter().map(String::as_str))
+    }
 }
 
 fn usage(message: impl Into<String>) -> AppError {
@@ -374,8 +382,15 @@ pub fn discover(
             .warn("--max-depth is ignored with --path-spec; the segment count defines the depth");
     }
     let compiled = compile(spec)?;
-    let base = std::env::current_dir()
+    // The spec is anchored at the current directory unless --root re-anchors
+    // it. `Cli::validate()` already rejected a --root that is not a directory;
+    // joining an absolute --root replaces the cwd, so both forms work.
+    let current = std::env::current_dir()
         .map_err(|error| AppError::Runtime(format!("cannot resolve current directory: {error}")))?;
+    let base = match cli.root.as_deref() {
+        Some(root) => current.join(root),
+        None => current,
+    };
     let excludes = cli
         .exclude
         .iter()

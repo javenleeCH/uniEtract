@@ -2,7 +2,7 @@
 
 ## 何时使用
 
-路径本身携带语义时使用（时间戳目录、服务名、固定子路径、文件类型）。`--path-spec` 与位置参数 `PATH|GLOB` 互斥，以当前工作目录为锚，采用**段级剪枝**：不匹配的中间目录根本不会被进入，而不是先递归整棵树再过滤。
+路径本身携带语义时使用（时间戳目录、服务名、固定子路径、文件类型）。`--path-spec` 与位置参数 `PATH|GLOB` 互斥，默认以当前工作目录为锚（`--root DIR` 可改），采用**段级剪枝**：不匹配的中间目录根本不会被进入，而不是先递归整棵树再过滤。
 
 **不要**用它做跨段通配、提取提示（hint）。排序可用 `--sort-by CAPTURE[:num]`；captures 默认只读，需 `captures()` 阶段显式注入才能参与求值。
 
@@ -44,7 +44,7 @@ data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/render_service/{mins:re:\d
 - 按层维护 frontier，每个节点携带当前目录、已匹配段序号、前缀 parts 与已收集 captures。
 - 只把当前段正则命中的条目推进到下一层；中间段要求 `is_dir()`，末段要求 `is_file()`。
 - 结果默认按归一化相对路径字典序排序，与 `--list` 及实际处理顺序一致；`--sort-by CAPTURE[:num]` 可改为按命名捕获排序（`CAPTURE` 字符串，`CAPTURE:num` 数值，修复 `10min` 排在 `2min` 前的错序）。
-- 可与 `--exclude`、`--fuzzy`（后置过滤）、`--no-default-ignore`、`--sort-by` 组合。
+- 可与 `--root`、`--exclude`、`--fuzzy`（后置过滤）、`--no-default-ignore`、`--sort-by` 组合；`--sort-by` 的捕获名必须是 spec 会产出的，否则 `Usage(2)`。
 - `--max-depth` 在该模式下被忽略并输出一条 warning；深度由 spec 段数决定。
 - frontier 按层展开、不设节点数上限；用窄片段（具体目录名、受约束的 `re:`）控制扇出。
 

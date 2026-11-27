@@ -4,7 +4,7 @@
 
 ## 1. 定位
 
-`--path-spec` 用**结构化段语法**从目录树中筛出文件，并把段内命名捕获作为只读来源元数据带出。它与位置参数互斥，基准是当前工作目录，专用于「路径本身带语义」的场景（例如按时间戳目录 + 固定子路径挑 NativeHeap dump）。
+`--path-spec` 用**结构化段语法**从目录树中筛出文件，并把段内命名捕获作为只读来源元数据带出。它与位置参数互斥，基准默认是当前工作目录（`--root DIR` 可改），专用于「路径本身带语义」的场景（例如按时间戳目录 + 固定子路径挑 NativeHeap dump）。
 
 设计目标是让**筛选发生在遍历过程中**：不匹配的目录根本不进入，而不是先递归整棵树再做全路径正则。
 
@@ -63,7 +63,7 @@ data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/{svc:glob:*}/txt/{f:glob:*
 - 中间段要求 `is_dir()`；末段要求 `is_file()`。符号链接文件按 `file_type()` 判定后跳过。
 - 目录段由 `DEFAULT_IGNORED_DIRS` 过滤（`--no-default-ignore` 可关闭）；`--exclude` glob 与 `--fuzzy` 对归一化相对路径生效。
 - 去重按 `canonicalize()` 结果的集合；非 UTF-8 文件名经 `to_string_lossy()` 参与匹配。
-- 最终文件默认按归一化相对路径字典序排序，与 `--list` 输出顺序、实际处理顺序一致；`--sort-by CAPTURE[:num]` 可改为按命名捕获排序（数值/字符串）。
+- 最终文件默认按归一化相对路径字典序排序，与 `--list` 输出顺序、实际处理顺序一致；`--sort-by CAPTURE[:num]` 可改为按命名捕获排序（数值/字符串）；捕获名不是 spec 产出的时在打开目录前 `Usage(2)`。
 - frontier 按层展开而不设节点数上限：扇出由 spec 片段的宽窄决定，调用方用窄片段（具体目录名、受约束的 `re:`）控制规模。
 
 ## 5. captures
@@ -95,6 +95,7 @@ data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/{svc:glob:*}/txt/{f:glob:*
 | 未知 kind / `time:` / `lit:` / 简写 / 空段 / 捕获重名 / 片段括号逃逸 | `Usage(2)`，编译期，不打开任何目录 |
 | `glob` 字符类 | `Usage(2)`，提示改用 `re:` |
 | `--path-spec` 与位置参数并存 | clap `conflicts_with` → `Usage(2)` |
+| `--sort-by` 指向 spec 不产生的捕获 | `Usage(2)`，编译期，不打开任何目录 |
 | `--max-depth` 与 `--path-spec` 并用 | warning：深度由段数决定，该参数被忽略 |
 | 目录结尾 spec | 不追加 `**`，末段按文件段匹配 |
 | 零匹配 | 退出 0，stderr 一行 `no input files matched` |

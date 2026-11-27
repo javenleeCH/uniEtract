@@ -18,10 +18,10 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `--text-mode` | `lines`（默认）\| `raw` |
 | `--encoding` | `utf-8\|utf-16le\|utf-16be\|gbk\|gb18030\|auto` |
 | `--ns PREFIX=URI` | XPath 前缀绑定，可重复；URI 与文档命名空间 URI 匹配 |
-| `--path-spec SPEC` | 结构化路径匹配，与位置参数互斥 |
+| `--path-spec SPEC` | 结构化路径匹配，与位置参数互斥；默认以当前目录为锚，`--root` 可改 |
 | `--path-regex REGEX` | 对归一化相对路径做后置正则过滤（可重复，全 AND），不剪枝 |
-| `--root DIR` | 把相对位置参数重新锚定到 DIR，绝对路径不受影响 |
-| `--sort-by CAPTURE[:num]` | 按 path-spec 命名捕获排序；`CAPTURE` 字符串、`CAPTURE:num` 数值（需 `--path-spec`） |
+| `--root DIR` | 发现基准目录：相对位置参数与 `--path-spec` 都以它为锚（默认当前目录）；绝对位置参数不受影响 |
+| `--sort-by CAPTURE[:num]` | 按 path-spec 命名捕获排序；`CAPTURE` 字符串、`CAPTURE:num` 数值；捕获名必须是 spec 会产出的，否则 `Usage(2)` |
 | `--list`, `--dry-run` | 只输出输入集 JSONL，不读文件内容；每行带 `type`/`path`（及 path-spec 的 `captures`），并追加 `format`（仅当格式可由 `-f` 或扩展名确定；内容无关提示） |
 | `--completions SHELL` | bash / zsh / fish / powershell / elvish |
 | `--error-format` | `text`（默认）\| `json` |
@@ -98,8 +98,9 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 
 | stderr | 含义 | 动作 |
 |---|---|---|
-| 空 | 真的零匹配 | 复核表达式与 `-f` |
-| `no input files matched` | glob / 过滤没命中 | `ux --list` 复核输入集 |
+| 空 | 真的零匹配（只有 stdin 输入会保持 stderr 为空） | 复核表达式与 `-f` |
+| `no input files matched` | glob / 目录 / `--path-spec` 没命中 | `ux --list` 复核输入集 |
+| `no input files left after --fuzzy/--path-regex filtering` | 发现的文件被后置过滤全部滤掉 | 去掉过滤条件跑 `ux --list`，再检查 `--fuzzy` / `--path-regex` |
 | `binary input skipped` / `incompatible` | 文件被跳过 | 加 `--force-text` 或调整首阶段 |
 | `empty file (no records)` | 0 字节文件已打开但不产生记录（空 stdin 不警告） | 对账时记为「空」而非「缺失」 |
 | `assumed GB18030` | 编码回退 | 显式 `--encoding` |

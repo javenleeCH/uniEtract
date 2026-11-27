@@ -263,4 +263,87 @@ fn sort_by_capture_numeric_fixes_dictionary_order() {
     let pos10 = sorted_stdout.find("10min").unwrap();
     let pos2 = sorted_stdout.find("2min").unwrap();
     assert!(pos2 < pos10, "numeric sort: {sorted_stdout}");
+
+    // --sort-by mins compares the capture as text: 10 still sorts before 2.
+    let as_text = ux()
+        .current_dir(dir.path())
+        .args(["--path-spec", spec, "--list", "--sort-by", "mins"])
+        .output()
+        .unwrap();
+    let text_stdout = String::from_utf8_lossy(&as_text.stdout);
+    assert!(
+        text_stdout.find("10min").unwrap() < text_stdout.find("2min").unwrap(),
+        "string sort: {text_stdout}"
+    );
+}
+
+#[test]
+fn sort_by_unknown_capture_is_a_usage_error() {
+    let dir = tempdir().unwrap();
+    scenario(dir.path());
+    // A capture the spec never produces used to fall back to path order
+    // silently; it must fail before any directory is opened.
+    ux().current_dir(dir.path())
+        .args(["--path-spec", SPEC, "--list", "--sort-by", "nosuch:num"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::contains(
+            "--sort-by `nosuch` is not a capture produced by --path-spec",
+        ));
+    // Malformed syntax keeps its own message.
+    ux().current_dir(dir.path())
+        .args(["--path-spec", SPEC, "--list", "--sort-by", "mins:x"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::contains("must be CAPTURE or CAPTURE:num"));
+}
+
+#[test]
+fn root_anchors_path_spec_discovery() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("anchor");
+    scenario(&root);
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+
+    // Without --root the spec is anchored at the current directory: no match.
+    let output = ux()
+        .current_dir(&elsewhere)
+        .args(["--path-spec", SPEC, "--list"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        output.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+
+    // --root re-anchors the spec. A relative --root is resolved against the
+    // current directory, so both spellings select the same two files.
+    let relative_root = Path::new("..")
+        .join("anchor")
+        .to_string_lossy()
+        .into_owned();
+    for root_arg in [root.to_string_lossy().into_owned(), relative_root] {
+        let output = ux()
+            .current_dir(&elsewhere)
+            .args(["--root", &root_arg, "--path-spec", SPEC, "--list"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout.lines().count(), 2, "root={root_arg}: {stdout}");
+        assert!(
+            stdout.contains("a.txt") && stdout.contains("b.txt"),
+            "root={root_arg}: {stdout}"
+        );
+    }
 }

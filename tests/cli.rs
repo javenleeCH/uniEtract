@@ -489,6 +489,50 @@ fn invalid_path_regex_is_a_query_error_before_reading() {
 }
 
 #[test]
+fn post_filters_that_remove_every_file_are_not_silent() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "a").unwrap();
+    // Candidates exist, so "no input files matched" is not emitted, and no
+    // file is opened, so the zero-result summary is not either. The run must
+    // still say why its output is empty.
+    for filter in [["--path-regex", "zzzz"], ["--fuzzy", "zzzzzzzz"]] {
+        let mut args = vec!["-f", "text", "-O", "text", "-e", "text()"];
+        args.extend_from_slice(&filter);
+        args.push(dir.path().to_str().unwrap());
+        let output = ux().args(&args).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{filter:?}");
+        assert!(output.stdout.is_empty(), "{filter:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(
+            stderr.contains("no input files left after --fuzzy/--path-regex filtering"),
+            "{filter:?}: {stderr}"
+        );
+    }
+
+    // Result-affecting: it survives --quiet and carries the category field.
+    let output = ux()
+        .args([
+            "-f",
+            "text",
+            "-O",
+            "text",
+            "-e",
+            "text()",
+            "--path-regex",
+            "zzzz",
+            "--quiet",
+            "--error-format",
+            "json",
+            dir.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(stderr.contains("no input files left"), "{stderr}");
+    assert!(stderr.contains("\"category\":\"result_set\""), "{stderr}");
+}
+
+#[test]
 fn check_stage_asserts_each_record_and_passes_through() {
     // check() passes the record through unchanged when the filter is truthy.
     ux().args(["-f", "jsonl", "-O", "text", "-e", "check(.n > 0) | jq(.n)"])

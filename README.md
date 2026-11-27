@@ -67,7 +67,7 @@ ux --quiet --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' .\log
 
 `captures()` 是**替换**而非**合流**：它丢弃上游记录内容，只输出 captures 对象（你不用 `--path-spec` 时为 `null`，仍在流中占位）。想把「抽取结果 + captures 字段」拼成一条扁平记录，当前需 `--with-source` 输出 `{value, source:{captures,...}}` 后由外部 jq 关联（跨文件/跨记录 join 属能力边界，见「已知限制」）。
 
-`re(PATTERN)` 有捕获组时，每条匹配产出的对象同时含 `"0"`（完整匹配）、`"1"`/`"2"`…（按序捕获组）与命名键（如 `"pss"`）。多个嵌套/交替捕获组时 `"1"` 指向**最左的第一个分组的匹配**，易读错；按命名键取值更稳。
+`re(PATTERN)` 有捕获组时，每条匹配产出的对象同时含 `"0"`（完整匹配）、`"1"`/`"2"`…（编号捕获组，编号按 pattern 里左括号出现的顺序）与命名键（如 `"pss"`）。某次匹配里没参与匹配的编号组为 `null`（例如可选组）；按命名键取值更稳。
 
 参数字符串支持 `r"..."` / `r#"..."#` 原始字符串（任意井号数）与 `\n \r \t \\ \' \"` 六种转义。管道符只在括号深度为 0 且不在字符串内时切分，所以 jq 自身的 `.a | .b` 不会被误拆。没有「字面 `|`」转义。
 
@@ -88,7 +88,7 @@ DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负
 
 ### `--path-spec`：结构化路径匹配
 
-按**路径结构**选择输入，而不是先递归全部文件再按内容过滤。spec 以当前工作目录为锚，`/` 分段；段内只允许两种显式占位：
+按**路径结构**选择输入，而不是先递归全部文件再按内容过滤。spec 默认以当前工作目录为锚（`--root DIR` 可改），`/` 分段；段内只允许两种显式占位：
 
 | 写法 | 含义 |
 |---|---|
@@ -98,7 +98,7 @@ DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负
 - 0.3.1 起**不接受** `time:` / `lit:` / 简写 `{%Y-%m-%d}` / `{\d+}`，也**不做日历或时钟合法性校验**；有效性由调用方写进 `re:` 片段。非法 spec 在打开任何目录之前返回 `Usage(2)`。
 - 命名 captures 是**只读字符串元数据**：出现在 `--list` 与 `--with-source` 的 `source.captures` 里，默认**不参与流水线求值**，也不生成 `ts_fields` 之类派生字段。0.4.0 起可用 `captures()` 阶段显式把它们注入记录流（opt-in）。
 - 目录结尾的 spec 不会隐式追加 `**`；必须显式写出文件段，例如 `/{file:glob:*.txt}`。
-- 与位置参数 `PATH|GLOB` 互斥；可与 `--exclude`、`--fuzzy`（后置过滤）、`--no-default-ignore`、`--sort-by CAPTURE[:num]` 组合。段级剪枝：不匹配的中间目录根本不会被进入。`--sort-by` 按命名捕获排序——`CAPTURE` 字符串比较，`CAPTURE:num` 数值比较（两侧均可解析为整数时，否则回退字符串）；修复时间戳/序号目录的字典序错序（`10min` 排在 `2min` 前）。
+- 与位置参数 `PATH|GLOB` 互斥；可与 `--root`、`--exclude`、`--fuzzy`（后置过滤）、`--no-default-ignore`、`--sort-by CAPTURE[:num]` 组合。段级剪枝：不匹配的中间目录根本不会被进入。`--sort-by` 按命名捕获排序——`CAPTURE` 字符串比较，`CAPTURE:num` 数值比较（两侧均可解析为整数时，否则回退字符串）；修复时间戳/序号目录的字典序错序（`10min` 排在 `2min` 前）。捕获名必须是 spec 会产出的，否则在打开目录前返回 `Usage(2)`。
 - 发现阶段三类异常（`read_dir` 打开失败、`ReadDir` 单条目失败、`file_type` 失败）会输出 warning 而不是静默跳过；它们是结果影响型告警，**不受 `--quiet` 压制**。
 - `glob` 占位不支持字符类（`[...]`，含字面 `]`），需要时改用 `{name:re:...}`；`re:` 片段禁止顶层 `|` 与不配平括号，避免悄悄逃逸捕获组、让段级剪枝静默失效。
 - captures 在 JSON 对象里按名字**字典序**输出（不是 spec 中的出现顺序）；同名捕获（含嵌套组与显式占位跨段重名）在编译期拒绝；嵌套命名组计入 32 个捕获的预算。
@@ -114,7 +114,7 @@ DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负
 | 位置参数 `PATH` / 目录 / `GLOB` | 名称通配、递归整目录 | 目录递归时默认忽略表 | 无 | 最通用；`--fuzzy`/`--exclude` 做后置过滤 |
 | `--path-spec` | 路径**结构**带语义（时间戳目录/服务名离散），要段级剪枝 | 段级（不匹配目录不进入） | 有（`re:`/`glob:`） | 与位置参数互斥；目录尾不追加 `**` |
 | `--path-regex REGEX` | 需要**跨段/全路径**正则过滤，不要结构化捕获 | 无（后置过滤） | 无 | 可重复，全匹配 AND；与 `--exclude`/`--fuzzy` 组合 |
-| `--root DIR` + 相对位置参数 | 把发现/报告锚定到非当前目录 | 随位置参数语义 | 无 | 绝对位置参数不受锚定影响 |
+| `--root DIR` | 把发现的基准目录换到别处：相对位置参数与 `--path-spec` 都以它为锚 | 随所搭配的入口 | 无 | 绝对位置参数不受影响；可与 `--path-spec` 同用 |
 
 `--path-spec` 优先于 `--path-regex`：做结构化段匹配时用前者（有剪枝与 captures）；做轻量正则后置过滤时用后者。
 
@@ -124,7 +124,7 @@ ux --path-spec 'data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/render_ser
 
 退出码：`0` 成功（含零匹配）、`1` 输入/解析/求值/输出错误、`2` 参数或编译错误。判定按 **I/O 方向**而非错误变体：**输出侧** `AppError::Io(BrokenPipe)`（例如 `| head` 提前关闭）视为正常终止并退出 0（不写诊断）；**输入侧**读失败——含上游管道破裂——一律 `runtime(1)` 并输出诊断。0.4.0 起输入侧不再被静默判成功。详细字段见下节。
 
-注意两种「没文件」的退出码**不同**：`--path-spec` 零匹配是「有效输入但什么都没命中」→ `rc=0` + `processed N file(s), 0 results` warning；而位置参数给了**不存在的路径**是输入错误 → `rc=1` `runtime`。脚本按退出码分支时需区分「spec 没命中」与「路径打错了」。
+注意两种「没文件」的退出码**不同**：`--path-spec` 零匹配是「输入有效但路径没命中」→ `rc=0` + `no input files matched` warning；位置参数指向**不存在的路径**是输入错误 → `rc=1` `runtime`。`processed N file(s), 0 results` 是第三种情况：文件打开了、没有出错，但流水线一条结果都没产出。脚本按退出码分支时需区分「spec 没命中」与「路径打错了」。
 
 ## 面向开发者与 Agent 的稳定契约
 
@@ -171,8 +171,9 @@ ux --quiet --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' .\log
 
 | stderr | 含义 | 建议动作 |
 |---|---|---|
-| 空 | 真的零匹配 | 复核表达式与输入格式（显式 `-f jsonl`、HTML 隐式 `<tbody>` 等） |
-| `no input files matched` | glob / 过滤没命中 | 用 `ux --list` 复核输入集 |
+| 空 | 真的零匹配（只有 stdin 输入会保持 stderr 为空） | 复核表达式与输入格式（显式 `-f jsonl`、HTML 隐式 `<tbody>` 等） |
+| `no input files matched` | glob / 目录 / `--path-spec` 没命中 | 用 `ux --list` 复核输入集 |
+| `no input files left after --fuzzy/--path-regex filtering` | 发现的文件被后置过滤全部滤掉 | 去掉过滤条件跑 `ux --list`，再检查 `--fuzzy` / `--path-regex` |
 | `binary input skipped` / `incompatible` | 文件被跳过 | 按需加 `--force-text` 或调整首阶段 |
 | `empty file (no records)` | 文件被打开但零字节，不产生任何记录（空 stdin 不警告） | 与 `--list` 清单对账时把该文件记为「空」而非「缺失」 |
 | `assumed GB18030` | 编码回退 | 显式 `--encoding` 更稳 |
@@ -185,7 +186,7 @@ ux --quiet --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' .\log
 - `--help` / `--version` / `--completions` 的 stdout 是给人或 shell 看的，不是数据。
 - `-O json` 与 `slurp()` 会在写第一个字节前缓存全部结果；大输入用 `-O jsonl`。`-O json` 叠加 `slurp()` 时，数组元素本身也是数组（双层）。
 - `--max-results` 触顶是错误（退出 1），不是静默截断；此时 `-O json` 不会输出残缺数组。注意它限制的是**输出端记录数**，不是流入 `slurp()` 的输入数——`slurp()` 先吃进全部输入再产出 1 条聚合结果，因此 `--max-results` 无法截断 slurp 的输入。
-- `record` 与 `line` 在 `-f text` 的 lines 模式下恒相等（逐行即逐记录）；`text-mode raw` 与 `split()` 产出的 fragment 仍是同一条记录、沿用原行号，语义不同但文档未逐一分表。
+- `record` 与 `line` 在 `-f text` 的 lines 模式下恒相等（逐行即逐记录，空行也算一条）。`--text-mode raw` 把整份输入当作一条记录（`record` 为 1，`line` 为 `null`）。`split()` 切出的片段都继承来源记录的 `record`/`line`，所以同一行切出的多个片段这两个字段相同。
 - 非 strict 模式下单文件出错仍会继续处理其余文件，`rc=1` 且前面已产出的 jsonl/text 结果保留；`-O json` 失败时不输出部分聚合数组。
 - XPath 表达式里的前缀必须用 `--ns PREFIX=URI` 绑定；**URI 会与文档命名空间 URI 匹配**，表达式前缀可与文档前缀不同。未绑定前缀现在是编译期 `Query(2)`，不会崩溃。
 - HTML 由 `html5ever` 容错解析：会插入隐式 `<tbody>`，并把元素/属性名折叠为小写，`//table/tr`、`//A` 可能静默零匹配。

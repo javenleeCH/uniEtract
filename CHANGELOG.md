@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 修复
+
+- **修复（Windows）**：stderr 警告文本里的路径统一为正斜杠（`empty file`、`binary input skipped`、`incompatible`、发现遍历异常），与 `--list`、`source.path` 和诊断 `path` 字段一致。此前同一份输出里数据是 `D:/x`、警告是 `D:\x`。按警告文本匹配路径的脚本需留意。
+- **修复（后置过滤全空时不再静默）**：`--fuzzy` 或 `--path-regex` 把发现的文件全部滤掉时，此前 rc=0、stdout 空、stderr 空，与「真的零匹配」无法区分；现在输出结果影响型告警 `no input files left after --fuzzy/--path-regex filtering`，不受 `--quiet` 压制。
+- **修复（`--sort-by`）**：`--sort-by` 指向 `--path-spec` 不会产生的捕获名时，此前静默回退为默认顺序；现在在打开任何目录之前返回 `Usage(2)`。
+- **修复（`--root` 与 `--path-spec`）**：`--path-spec` 此前忽略 `--root`，始终以当前目录为锚，换目录运行时会静默零匹配；现在以 `--root` 为基准目录。
+- **文档**：澄清三处容易误读的行为——`--path-spec` 零匹配输出 `no input files matched`（退出 0），「打开了文件但 0 结果」才输出 `processed N file(s), 0 results`；`re()` 的编号捕获组按 pattern 里左括号的顺序编号，未参与匹配时为 `null`；`--text-mode raw` 是单条记录（`line` 为 `null`），`split()` 片段继承来源记录的 `line`/`record`。另注明 `--max-results` 限制的是输出记录数，不限制流入 `slurp()` 的记录数。
+
+### 测试
+
+- Rust 测试共 **182 项**（93 单测 + 23 Agent 契约 + 38 CLI + 3 兼容 + 6 库直调 + 11 pathspec + 8 场景），在 Rust 1.88 下全部通过。
+
 ### 反馈闭环
 
 - **新增（Agent 反馈通道）**：skill 新增 `scripts/ux_feedback.py` 与 `references/feedback.md`，`SKILL.md` 要求 Agent 自查（预检、`--help`、契约、`--list`、结构化诊断）后仍无法解释时主动提交报告，不得静默绕过。`--kind bug` 提交 Issue（自动带上 `agent-report` 标签，标签不可用时退回无标签提交），`--kind question` 提交 Q&A Discussion；`search` 查重、`--probe` 附预检 JSON、`--dry-run` 预览。无 `gh` 或无网络时报告写入 `.ux-feedback/outbox/` 并打印提交命令，退出码 `3` 表示「已生成、未提交」。
@@ -30,6 +42,7 @@
 - **工程（pathspec fuzz）**：新增 `fuzz/fuzz_targets/pathspec_compile.rs`，fuzz `pathspec::compile` 的手写词法器/`re:` 片段校验/glob 翻译面（此前仅 `dsl_split` 一个 target）。库暴露 `parse_pathspec` 作为 panic-free 入口。
 - **收紧（`--quiet` 语义）**：`--quiet` 现在只压制**非结果影响**的 warning（如 `assumed GB18030`、`--compact only affects -O json`、`duplicate --ns`）。改变结果集的 warning——`no input files matched`、`binary input skipped`、`incompatible`、`empty file`、`processed N file(s), 0 results`、发现遍历异常——**不再受 `--quiet` 压制**，`--error-format json` 下额外带 `"category":"result_set"`。这样依赖退出码的 Agent 也能放心加 `--quiet`，而不会把「文件被跳过/真零匹配」误判为「静默成功」。
 - **新增（`--path-regex` / `--root`）**：输入选择新增两个可选入口，与 `--path-spec` **并存不替换**。`--path-regex REGEX` 用正则对归一化相对路径做后置过滤（可重复、全匹配 AND；不剪枝遍历）；`--root DIR` 把相对位置参数重新锚定到 DIR，绝对路径不受影响。二者均与 `--exclude` / `--fuzzy` 组合。选型决策表见 README「输入选择」段。
+- 发布时 Rust 测试共 **178 项**（92 单测 + 23 Agent 契约 + 37 CLI + 3 兼容 + 6 库直调 + 9 pathspec + 8 场景）。
 
 ## 0.3.1 — 2026-11-15
 
@@ -65,7 +78,7 @@
 - `tests/cli.rs` 新增 `--help` 的 PATH SPEC / ROADMAP 文案正向回归断言。
 - 修复 GitHub CI：Rust 1.88 clippy 的 `uninlined_format_args` 会让 `tests/pathspec.rs` / `tests/pathspec_scenario.rs` 的 `assert_eq!` 在 `-D warnings` 下失败；两处改用内联格式参数。README 补上 `cargo +1.88.0 ...` 的本地同工具链复现命令。
 - 新增 tag 驱动的发布流水线 `.github/workflows/release.yml`：`v*` tag 触发四个平台（Linux x86_64、Windows x86_64、macOS x86_64 / arm64）的 `--locked` release 构建与打包，由 `check_release_version.py` 统一校验版本、`package_release.py` 生成压缩包与 `SHA256SUMS`，发布 job 校验全部产物后写入 GitHub Release；CI verify 增加版本一致性步骤。
-- 当前 Rust 测试共 **179 项**（93 单测 + 23 Agent 契约 + 37 CLI + 3 兼容 + 6 库直调 + 9 pathspec + 8 场景），在 Rust 1.88 下全部通过。
+- 0.3.1 发布时 Rust 测试共 **158 项**（86 单测 + 21 Agent 契约 + 27 CLI + 3 兼容 + 6 库直调 + 7 pathspec + 8 场景），在 Rust 1.88 下全部通过。
 
 ### 0.4.0 时间表（已定稿）
 

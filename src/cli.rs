@@ -11,7 +11,7 @@ use crate::error::AppError;
     about = "Compose jq, XPath and regex extraction stages",
     long_about = "Compose jq, XPath and regex extraction stages into one record stream.\n\nReads files, directories, globs or stdin and emits JSONL by default. Diagnostics go to stderr with stable exit codes; stdout carries data only.",
     after_help = "Examples:\n  ux -e 'jq(.items[].msg)' data.json\n  ux -f jsonl -O text -e 'slurp() | jq(length)' a.jsonl\n  ux --list .\n\nRun `ux --help` for the stage reference and agent contract.",
-    after_long_help = "STAGES\n  jq(FILTER)      JSON filter (jaq, a jq subset: only tested functions/axes)\n  xpath(EXPR)     XPath 1.0 over XML/HTML nodes\n  re(PATTERN)     Rust regex; captures become objects with 0/1/named keys\n  text()          string-value of any item\n  attr(NAME)      attribute value of an element or attribute node\n  split(PATTERN)  split text into fragments\n  slurp()         collect ALL inputs into one array (the only cross-record reduce;\n                  memory grows with record count; like jq -s)\n  captures()      path-spec captures object (opt-in; null without --path-spec)\n  check(FILTER)   assert each record satisfies FILTER; passes it through unchanged\n\n  Every stage is per-record map; only slurp() aggregates across records.\n  jaq is NOT full jq: group_by works after slurp(), but complex/reduce\n  expressions may be unsupported or memory-heavy — for large reduce jobs,\n  stream with -O jsonl and hand off to a real engine.\n\nINPUT / OUTPUT\n  Formats  auto|json|jsonl|yaml|toml|xml|html|text|csv|tsv\n  Output   -O jsonl (default) | text | json ; --with-source adds provenance\n  -f auto uses the extension; specify -f for JSONL/YAML/TOML/CSV without one.\n  -O json and slurp() buffer everything before writing the first byte.\n\nAGENT CONTRACT\n  stdout   data only; --list writes a JSONL inventory of the inputs instead\n  stderr   one diagnostic per line; --error-format json emits {code,message,exit_code}\n  --quiet  suppresses non-result-affecting warnings, never errors\n  codes    0 success (including zero matches), 1 runtime, 2 usage/compile\n  stdin    no paths reads stdin; an interactive stdin is rejected unless - is given\n  --completions bash|zsh|fish|powershell|elvish prints a completion script\n\nPATH SPEC\n  Segments are /-separated; placeholders must be {name:re:...} or {name:glob:...}.\n  Since 0.3.1, time:/lit:/shorthand forms, unknown kinds and calendar\n  validation are gone: they fail with Usage(2) before any directory is opened.\n  Express validity in the re: fragment. Captures are read-only string metadata\n  in --list and --with-source; they never feed the pipeline unless you call\n  captures() to inject them explicitly (0.4.0 opt-in).\n  A directory-ending spec does not append **; spell out the file segment.\n  Anchored at the current directory; conflicts with positional paths.\n  glob rejects [...] character classes; re: rejects top-level | and unbalanced\n  parentheses. --max-depth is ignored here (segment count defines depth).\n\nROADMAP\n  0.4.0 ships --path-regex/--root alongside --path-spec and an opt-in\n  captures() stage. slurp() and -O json stay. Extraction hints are not\n  planned. The library surface stays internal: no stable public API is promised.\n  Input-side BrokenPipe is a runtime(1) error with a diagnostic; only the\n  output side (e.g. `| head`) exits 0 as a normal termination.\n\nEXAMPLES\n  ux -e 'jq(.items[].msg)' data.json\n  ux -f html -e 'xpath(\"//a\") | attr(\"href\")' page.html\n  ux -f jsonl -O text -e 'slurp() | jq(length)' a.jsonl b.jsonl\n  ux --list .\n  ux --error-format json -e 'jq(.id)' data.json"
+    after_long_help = "STAGES\n  jq(FILTER)      JSON filter (jaq, a jq subset: only tested functions/axes)\n  xpath(EXPR)     XPath 1.0 over XML/HTML nodes\n  re(PATTERN)     Rust regex; captures become objects with 0/1/named keys\n  text()          string-value of any item\n  attr(NAME)      attribute value of an element or attribute node\n  split(PATTERN)  split text into fragments\n  slurp()         collect ALL inputs into one array (the only cross-record reduce;\n                  memory grows with record count; like jq -s)\n  captures()      path-spec captures object (opt-in; null without --path-spec)\n  check(FILTER)   assert each record satisfies FILTER; passes it through unchanged\n\n  Every stage is per-record map; only slurp() aggregates across records.\n  jaq is NOT full jq: group_by works after slurp(), but complex/reduce\n  expressions may be unsupported or memory-heavy — for large reduce jobs,\n  stream with -O jsonl and hand off to a real engine.\n\nINPUT / OUTPUT\n  Formats  auto|json|jsonl|yaml|toml|xml|html|text|csv|tsv\n  Output   -O jsonl (default) | text | json ; --with-source adds provenance\n  -f auto uses the extension; specify -f for JSONL/YAML/TOML/CSV without one.\n  -O json and slurp() buffer everything before writing the first byte.\n\nAGENT CONTRACT\n  stdout   data only; --list writes a JSONL inventory of the inputs instead\n  stderr   one diagnostic per line; --error-format json emits {code,message,exit_code}\n  --quiet  suppresses non-result-affecting warnings, never errors\n  codes    0 success (including zero matches), 1 runtime, 2 usage/compile\n  stdin    no paths reads stdin; an interactive stdin is rejected unless - is given\n  --completions bash|zsh|fish|powershell|elvish prints a completion script\n\nPATH SPEC\n  Segments are /-separated; placeholders must be {name:re:...} or {name:glob:...}.\n  Since 0.3.1, time:/lit:/shorthand forms, unknown kinds and calendar\n  validation are gone: they fail with Usage(2) before any directory is opened.\n  Express validity in the re: fragment. Captures are read-only string metadata\n  in --list and --with-source; they never feed the pipeline unless you call\n  captures() to inject them explicitly (0.4.0 opt-in).\n  A directory-ending spec does not append **; spell out the file segment.\n  Anchored at the current directory unless --root is given; conflicts with\n  positional paths.\n  glob rejects [...] character classes; re: rejects top-level | and unbalanced\n  parentheses. --max-depth is ignored here (segment count defines depth).\n\nROADMAP\n  0.4.0 ships --path-regex/--root alongside --path-spec and an opt-in\n  captures() stage. slurp() and -O json stay. Extraction hints are not\n  planned. The library surface stays internal: no stable public API is promised.\n  Input-side BrokenPipe is a runtime(1) error with a diagnostic; only the\n  output side (e.g. `| head`) exits 0 as a normal termination.\n\nEXAMPLES\n  ux -e 'jq(.items[].msg)' data.json\n  ux -f html -e 'xpath(\"//a\") | attr(\"href\")' page.html\n  ux -f jsonl -O text -e 'slurp() | jq(length)' a.jsonl b.jsonl\n  ux --list .\n  ux --error-format json -e 'jq(.id)' data.json"
 )]
 pub struct Cli {
     /// Extraction pipeline, for example: jq(.items[]) | re(r"id=(\d+)")
@@ -56,15 +56,17 @@ pub struct Cli {
     #[arg(long = "path-regex", value_name = "REGEX")]
     pub path_regex: Vec<String>,
 
-    /// Anchor for relative-path discovery and reporting. Defaults to the current
-    /// directory. Relative paths in --list/--with-source are resolved against it.
+    /// Base directory for relative positional paths and for --path-spec. Both
+    /// default to the current directory. --list and --with-source print paths
+    /// that start with this anchor.
     #[arg(long = "root", value_name = "DIR")]
     pub root: Option<String>,
 
     /// Sort --path-spec inputs by a named capture before processing, overriding
     /// the default lexicographic path order. Value is `CAPTURE` (compare the
     /// capture as strings) or `CAPTURE:num` (compare numerically when both
-    /// parse as integers, falling back to string). Requires --path-spec.
+    /// parse as integers, falling back to string). The capture must be one the
+    /// spec produces. Requires --path-spec.
     #[arg(long = "sort-by", value_name = "CAPTURE[:num]", requires = "path_spec")]
     pub sort_by: Option<String>,
 
@@ -172,9 +174,10 @@ impl Cli {
         // P5: compile the path spec before the first input is opened. Both
         // --list and a normal run go through here, so a bad spec is Usage(2)
         // in either mode.
-        if let Some(spec) = &self.path_spec {
-            crate::pathspec::compile(spec)?;
-        }
+        let compiled_spec = match &self.path_spec {
+            Some(spec) => Some(crate::pathspec::compile(spec)?),
+            None => None,
+        };
         for pattern in &self.path_regex {
             regex::Regex::new(pattern).map_err(|error| {
                 AppError::Query(format!("invalid --path-regex `{pattern}`: {error}"))
@@ -189,10 +192,21 @@ impl Cli {
                 )));
             }
         }
-        if let Some(sort_by) = &self.sort_by {
-            if parse_sort_by(sort_by).is_none() {
+        if let Some(raw) = &self.sort_by {
+            // A capture name the spec never produces used to fall back to path
+            // order silently; reject it here, like a bad --path-spec.
+            let Some(sort_by) = parse_sort_by(raw) else {
                 return Err(AppError::Usage(format!(
-                    "--sort-by `{sort_by}` must be CAPTURE or CAPTURE:num"
+                    "--sort-by `{raw}` must be CAPTURE or CAPTURE:num"
+                )));
+            };
+            let known = compiled_spec.as_ref().is_some_and(|compiled| {
+                compiled.capture_names().any(|name| name == sort_by.capture)
+            });
+            if !known {
+                return Err(AppError::Usage(format!(
+                    "--sort-by `{}` is not a capture produced by --path-spec",
+                    sort_by.capture
                 )));
             }
         }

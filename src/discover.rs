@@ -112,6 +112,10 @@ pub fn discover(cli: &Cli, reporter: &mut Reporter<'_>) -> Result<Vec<Input>, Ap
 
     if !any_matched {
         reporter.warn_result_affecting("no input files matched");
+    } else if inputs.is_empty() {
+        // Candidates existed but every one was removed by a post-filter. The
+        // run would otherwise exit 0 with no output and no diagnostic.
+        reporter.warn_result_affecting("no input files left after --fuzzy/--path-regex filtering");
     }
     Ok(inputs)
 }
