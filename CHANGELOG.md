@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### 新增
+
+- **新增（格式误判提示）**：整文档 JSON 解析失败、而输入里其实是多个 JSON 值时，报错末尾提示 `-f jsonl`；JSONL 某一行在结尾处被截断时（典型原因是把一个多行 JSON 文档按 JSONL 读）提示 `-f json`。普通的语法错误不加提示。
+- **新增（工程）**：
+  - `check_test_count.py` 不再写死总数：让 cargo 报出全部测试可执行文件，逐个 `--list` 取数量，与 `docs/cli-design.md` 的测试表逐行对账；`--write` 刷新表格，`--selftest` 离线自检解析逻辑并接入 CI。
+  - `check_skill_zip.py --write` 从源码确定性地重建 `dist/ux-extract.zip`（固定排序与时间戳），同样的源码重复打包得到逐字节相同的文件；`INSTALL.md` 里给维护者的打包命令换成这一条。
+  - 新增 `.github/workflows/fuzz.yml`，用 libFuzzer 冒烟运行两个 fuzz target（此前只校验清单能解析，从未执行）；`src/pathspec.rs` 新增 5000 条生成式 spec 的随机测试，任何拒绝都是退出 2 且不 panic。
+
+### 文档
+
+- **更正（stdin 的 EOF 语义）**：此前 README 与 skill 写「`rc=0` 且输出为空只可能是真零匹配」，属于过度承诺。实测上游命令提前退出只是关闭管道，`ux` 读到的是 EOF 而不是读错误：已读到的完整记录照常处理、退出 0，只有记录在中途被截断才报错。因此 stdin 输入下的空 `rc=0` 仍可能是上游什么都没写就退出了；需要确定性时改用文件输入或 shell 的 `pipefail`。新增两条真实 stdin 管道的集成测试把这一行为固定下来。
+- README 快速开始改用 `sample/` 下的真实文件，每条命令都能直接运行并标注实际输出；发布流程删掉并不存在的 `github` remote；skill 的硬规则补上 HTML 隐式 `<tbody>` 与小写折叠；recipes 新增聚合一节（`slurp()` 之后的分组、求和与拍平）。
+
 ## 0.4.1 — 2026-11-28
 
 ### 修复

@@ -92,13 +92,13 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 
 跨版本稳定：stdout 只承载数据；stderr 每条诊断一行；`--quiet` 只压**非结果影响** warning；错误必出；0/1/2 退出码；字典序串行；`--no-stdin` 与 TTY 保护；`catch_unwind` 无条件把主线程 unwind panic 收敛为 `runtime(1)`，JSON 模式额外安装空 panic hook 保证 stderr 纯净。
 
-0.4.0 行为：BrokenPipe 按 **I/O 方向**区分——**输出侧** `AppError::Io(BrokenPipe)` 退出 0 且不写诊断（正常终止）；**输入侧**读失败（含上游管道破裂）为 `runtime(1)` 诊断。`rc=0` 且 stdout 空且 stderr 空现在**只表示「真的零匹配」**，不再可能是「输入侧管道破裂被静默判成功」。
+0.4.0 行为：BrokenPipe 按 **I/O 方向**区分——**输出侧** `AppError::Io(BrokenPipe)` 退出 0 且不写诊断（正常终止）；**输入侧**的读操作报错为 `runtime(1)` 诊断。上游命令提前退出不是读错误：它只是关闭管道，`ux` 读到 EOF 后照常处理已读到的完整记录并退出 0，只有记录在中途被截断才报错。因此 `rc=0` 且 stdout 空且 stderr 空表示「stdin 读到 EOF 且没有记录匹配」，也可能是上游什么都没写就退出了；需要确定性时改用文件输入或 shell 的 `pipefail`。
 
 ## `rc=0` 且 stdout 为空的决策表
 
 | stderr | 含义 | 动作 |
 |---|---|---|
-| 空 | 真的零匹配（只有 stdin 输入会保持 stderr 为空） | 复核表达式与 `-f` |
+| 空 | stdin 读到 EOF 且没有记录匹配；也可能是上游命令什么都没写就退出了 | 复核表达式与 `-f`；输入来自管道且要确定性时，改用文件或 `pipefail` |
 | `no input files matched` | glob / 目录 / `--path-spec` 没命中 | `ux --list` 复核输入集 |
 | `no input files left after --fuzzy/--path-regex filtering` | 发现的文件被后置过滤全部滤掉 | 去掉过滤条件跑 `ux --list`，再检查 `--fuzzy` / `--path-regex` |
 | `binary input skipped` / `incompatible` | 文件被跳过 | 加 `--force-text` 或调整首阶段 |

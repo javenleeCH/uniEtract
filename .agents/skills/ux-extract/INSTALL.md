@@ -119,9 +119,10 @@ python <安装目录>/scripts/ux_feedback.py check     # 期望 label / discussi
 
 - 分发包：GitHub Releases 每个版本的资产 `ux-extract.zip`，固定最新版下载地址为 `https://github.com/javenleeCH/uniEtract/releases/latest/download/ux-extract.zip`（校验和在该版本 `SHA256SUMS` 里）。
 - 仓库内的 skill 源：`.agents/skills/ux-extract/`（对应 `dist/ux-extract.zip`）。
-- 重新打包（维护者）：
+- 重新打包（维护者）：在仓库根目录运行
 
   ```powershell
-  $env:PYTHONIOENCODING='utf-8'
-  python <skill-creator>/scripts/package_skill.py .agents/skills/ux-extract dist
+  python .github/scripts/check_skill_zip.py --write
   ```
+
+  同一脚本不带参数时只做校验（CI 用这一种）；`--write` 从 `.agents/skills/ux-extract/` 确定性地重建 `dist/ux-extract.zip`，同样的源码重复打包得到逐字节相同的文件。

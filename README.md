@@ -27,29 +27,42 @@ ux --help                                                    # 阶段速查 + Ag
 
 ## 快速开始
 
+在仓库根目录运行。文件都在 `sample/` 下，每条命令都能直接复制，注释里是实际输出。
+
 ```powershell
-# JSON → 正则命名捕获 → 重整形
-ux -e 'jq(.items[].msg) | re(r"user=(?<id>\d+)") | jq({id})' a.json
+# JSON 取字段 → 正则命名捕获 → 重整形（输出 42 / 7 / 99）
+ux -O text -e 'jq(.users[].msg) | re(r"user=(?<id>\d+)") | jq(.id)' sample/basic/users.json
 
-# HTML 链接 → 属性 → 正则 → 取值
-ux -e 'xpath("//a") | attr("href") | re(r"^https://(?<host>[^/]+)") | jq(.host)' page.html
+# HTML 链接 → 属性 → 正则 → 取值（输出 example.com / example.org）
+ux -O text -e 'xpath("//a") | attr("href") | re(r"^https://(?<host>[^/]+)") | jq(.host)' sample/basic/page.html
 
-# 日志逐行流式抽取
-Get-Content app.log -Encoding utf8 | ux -f text -O text -e 're(r"ERROR: (?<message>.*)") | jq(.message)'
+# 日志逐行流式抽取（输出 disk full / connection reset）
+ux -f text -O text -e 're(r"ERROR: (?<message>.*)") | jq(.message)' sample/basic/app.log
 
-# JSONL 全局聚合（放弃流式，内存与记录数成正比）
-ux -f jsonl -O text -e 'slurp() | jq(length)' jobs.jsonl more.jsonl
+# JSONL 过滤（输出 2）
+ux -f jsonl -O text -e 'jq(select(.level == "ERROR")) | jq(.n)' sample/basic/events.jsonl
 
-# raw 文本切分
-ux -f text --text-mode raw -e 'split(r"\r?\n----------------\r?\n") | re(r"(?<id>\d{6})")' report.txt
+# 全局聚合：先 slurp() 成一个数组，再用 jq 做 reduce（输出 3）
+ux -f jsonl -O text -e 'slurp() | jq(length)' sample/basic/events.jsonl
 
-# 目录递归 + 模糊过滤 + 跳过不兼容文件
-ux --fuzzy prodconfig --skip-incompatible -e 'jq(.database.host)' .
+# 分组统计（输出 [{"count":1,"level":"ERROR"},{"count":2,"level":"INFO"}]）
+ux -f jsonl -e 'slurp() | jq(group_by(.level) | map({level: .[0].level, count: length}))' sample/basic/events.jsonl
 
-# Agent：先确认输入集，再静默抽取并拿结构化错误
-ux --list .\logs\
-ux --quiet --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' .\logs\
+# raw 文本先按分隔线切分（输出 123456 / 654321）
+ux -f text --text-mode raw -O text -e 'split(r"\r?\n-{3,}\r?\n") | re(r"id=(?<id>\d+)") | jq(.id)' sample/edge/split.txt
+
+# 目录递归 + 模糊过滤 + 跳过不兼容文件（输出 db.prod）
+ux --fuzzy prodconfig --skip-incompatible -O text -e 'jq(.database.host)' sample/discover
+
+# CSV 字段一律是字符串；check() 逐条断言，不满足就报错（输出 1 / 2 / 3）
+ux -f csv -O text -e 'jq(.id |= tonumber) | check(.id > 0) | jq(.id)' sample/basic/jobs.csv
+
+# Agent：先确认输入集，再抽取并拿结构化诊断（输出 {"level":"ERROR","n":2}）
+ux --list sample/basic
+ux --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' sample/basic/events.jsonl
 ```
+
+`slurp()` 是唯一的跨记录 reduce，内存与记录数成正比；更多的聚合写法见 `.agents/skills/ux-extract/references/recipes.md`。
 
 ## 流水线阶段
 
@@ -122,7 +135,7 @@ DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负
 ux --path-spec 'data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/render_service/{mins:re:\d+}min/hidumper/txt/{file:glob:*.txt}' --list
 ```
 
-退出码：`0` 成功（含零匹配）、`1` 输入/解析/求值/输出错误、`2` 参数或编译错误。判定按 **I/O 方向**而非错误变体：**输出侧** `AppError::Io(BrokenPipe)`（例如 `| head` 提前关闭）视为正常终止并退出 0（不写诊断）；**输入侧**读失败——含上游管道破裂——一律 `runtime(1)` 并输出诊断。0.4.0 起输入侧不再被静默判成功。详细字段见下节。
+退出码：`0` 成功（含零匹配）、`1` 输入/解析/求值/输出错误、`2` 参数或编译错误。判定按 **I/O 方向**而非错误变体：**输出侧** `AppError::Io(BrokenPipe)`（例如 `| head` 提前关闭）视为正常终止并退出 0（不写诊断）；**输入侧**的读操作一旦报错就是 `runtime(1)` 并输出诊断。注意上游命令提前退出不属于「读操作报错」：它只是关闭管道，`ux` 读到的是 EOF，会照常处理已读到的完整记录并退出 0，只有最后一条记录被截断时才报错。上游是否失败要靠 shell 的 `pipefail` 或改用文件输入来判断。详细字段见下节。
 
 注意两种「没文件」的退出码**不同**：`--path-spec` 零匹配是「输入有效但路径没命中」→ `rc=0` + `no input files matched` warning；位置参数指向**不存在的路径**是输入错误 → `rc=1` `runtime`。`processed N file(s), 0 results` 是第三种情况：文件打开了、没有出错，但流水线一条结果都没产出。脚本按退出码分支时需区分「spec 没命中」与「路径打错了」。
 
@@ -171,7 +184,7 @@ ux --quiet --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' .\log
 
 | stderr | 含义 | 建议动作 |
 |---|---|---|
-| 空 | 真的零匹配（只有 stdin 输入会保持 stderr 为空） | 复核表达式与输入格式（显式 `-f jsonl`、HTML 隐式 `<tbody>` 等） |
+| 空 | stdin 读到 EOF 且没有记录匹配。如果输入来自管道，这也可能是上游命令失败后什么都没写：EOF 和上游失败在 `ux` 这边无法区分 | 复核表达式与输入格式（显式 `-f jsonl`、HTML 隐式 `<tbody>` 等）；需要确定性时改用文件输入或 shell 的 `pipefail` |
 | `no input files matched` | glob / 目录 / `--path-spec` 没命中 | 用 `ux --list` 复核输入集 |
 | `no input files left after --fuzzy/--path-regex filtering` | 发现的文件被后置过滤全部滤掉 | 去掉过滤条件跑 `ux --list`，再检查 `--fuzzy` / `--path-regex` |
 | `binary input skipped` / `incompatible` | 文件被跳过 | 按需加 `--force-text` 或调整首阶段 |
@@ -231,6 +244,13 @@ cargo +1.88.0 clippy --all-targets --locked -- -D warnings
 cargo +1.88.0 test --all-targets --locked
 ```
 
+改动了测试数量或 `.agents/skills/` 下的文件时，用下面两条命令刷新对应的受控产物。CI 会逐项校验，不一致就失败：
+
+```powershell
+python .github/scripts/check_test_count.py --write     # 刷新 docs/cli-design.md 里的测试表
+python .github/scripts/check_skill_zip.py --write      # 重建 dist/ux-extract.zip
+```
+
 ## 发布流程
 
 版本由 tag 驱动的 GitHub Actions（`.github/workflows/release.yml`）发布，不需要本地上传二进制：
@@ -238,8 +258,7 @@ cargo +1.88.0 test --all-targets --locked
 ```powershell
 python .github/scripts/check_release_version.py   # tag / manifest / 文档 / 二进制一致性
 git tag v0.4.1
-git push origin v0.4.1
-git push github v0.4.1                            # 触发 Release workflow
+git push origin v0.4.1                            # 推送 v* tag 触发 Release workflow
 ```
 
 推送 `v*` tag 时（也可用 `workflow_dispatch` 指定 tag 重跑），workflow 用 Rust 1.88 在 Linux x86_64、Windows x86_64、macOS x86_64 / arm64 四个 runner 上执行 `cargo build --release --locked --target ...`；`.github/scripts/check_release_version.py` 先校验 `Cargo.toml`、`Cargo.lock`、`fuzz/Cargo.lock`、`CHANGELOG.md`、`README.md`、`docs/cli-design.md` 与 `ux --version` 全部对齐，随后 `.github/scripts/package_release.py` 打包为 `ux-<version>-<target>.tar.gz` / `.zip`。包内含 `ux`（Windows 为 `ux.exe`）、`README.md`、`LICENSE`、`CHANGELOG.md` 与 `docs/`。发布 job 会重算每个包的哈希、生成 `SHA256SUMS`、核对四个平台产物齐全，再把 CHANGELOG 中该版本的说明作为 Release 正文一并发布。
@@ -252,7 +271,7 @@ git push github v0.4.1                            # 触发 Release workflow
 - CSV 字段一律字符串，数值比较前先 `jq(.n |= tonumber)`。
 - XPath 1.0 不承诺完整兼容；只保证实测过的函数与轴。
 - `slurp` 的 `--with-source` 只保留第一条来源。
-- `-f auto` 会把无扩展名的 JSONL 误判为 JSON，需显式 `-f jsonl`。
+- `-f auto` 会把无扩展名的 JSONL 误判为 JSON，需显式 `-f jsonl`；报错末尾会给出这个提示。反过来把一个多行 JSON 文档按 JSONL 读，报错会提示 `-f json`。
 - `--skip-incompatible` 只判断首阶段与源文件类型；阶段链中段的类型不匹配仍是错误。
 - HTML 容错树会插入隐式 `<tbody>` 并折叠标签/属性名为小写，表达式需按实际 DOM 写。
 - Windows Git Bash / MSYS2 会把 `-e` 里的 `//a`、`//b:book` 当 UNC 路径改写，导致 XPath 静默零匹配。执行前设 `MSYS2_ARG_CONV_EXCL='*'`，或改用 PowerShell。这是 shell 的参数转换，不是 `ux` 的解析问题。

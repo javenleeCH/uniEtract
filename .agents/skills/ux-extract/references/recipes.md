@@ -57,7 +57,7 @@ ux -e 'xpath("//a") | attr("href") | re(r"^https://(?<host>[^/]+)") | jq(.host)'
 
 HTML 容错树会插入隐式 `<tbody>` 并把标签/属性名折叠为小写；`//table/tr`、`//A` 可能静默零匹配，按实际 DOM 写表达式。
 
-## 目录 / 多文件 / 聚合
+## 目录 / 多文件
 
 ```powershell
 # 先预演
@@ -66,12 +66,31 @@ ux --list .\logs\ --exclude '*.tmp'
 # 递归 + 模糊过滤 + 跳过不兼容文件
 ux --fuzzy prodconfig --skip-incompatible -e 'jq(.database.host)' .
 
-# 全局聚合（放弃流式，内存与记录数成正比）
-ux -f jsonl -O text -e 'slurp() | jq(length)' jobs.jsonl more.jsonl
-
 # 限制结果数：触顶是错误而非截断
 ux --max-results 100 -e 'jq(.id)' big.jsonl
 ```
+
+## 聚合：先 map，再 slurp()，最后 reduce
+
+`slurp()` 之后的 jq 作用在「整个数组」这一个值上。它是唯一的跨记录 reduce，内存与记录数成正比。
+
+```powershell
+# 总条数（输出 3）
+ux -f jsonl -O text -e 'slurp() | jq(length)' sample/basic/events.jsonl
+
+# 分组计数（输出 [{"count":1,"level":"ERROR"},{"count":2,"level":"INFO"}]）
+ux -f jsonl -e 'slurp() | jq(group_by(.level) | map({level: .[0].level, count: length}))' sample/basic/events.jsonl
+
+# 分组求和（输出 ERROR=2 INFO=4）
+ux -f jsonl -O text -e 'slurp() | jq(group_by(.level) | map(.[0].level + "=" + (map(.n) | add | tostring)) | join(" "))' sample/basic/events.jsonl
+
+# 先逐条过滤取值（map），再求和（reduce）：输出 4
+'{"n":1}', '{"n":3}' | ux -f jsonl -O text -e 'jq(.n) | slurp() | jq(add)'
+```
+
+- `slurp()` 把每条输入记录原样装进数组，不拆也不拍平。记录本身是数组时得到的是「数组的数组」，要一维结果就接 `jq(add)`。
+- `--max-results` 限制的是输出记录数，不能用来截断进入 `slurp()` 的记录数。
+- 记录数很大时不要 `slurp()`：用 `-O jsonl` 流式输出，把 reduce 交给外部工具。
 
 ## 溯源
 
