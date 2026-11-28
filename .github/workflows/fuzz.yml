@@ -1,0 +1,53 @@
+name: Fuzz
+
+# Coverage-guided smoke runs of the hand-written parsers: the DSL pipeline
+# scan (dsl_split) and the --path-spec compiler (pathspec_compile).
+#
+# The unit suite already runs a deterministic random test for both on every
+# push; this job adds libFuzzer on top. It needs nightly plus a sanitizer
+# build of the whole dependency tree, so it only runs when the fuzzed sources
+# change, on demand, and as a weekly sweep.
+
+on:
+  schedule:
+    - cron: '23 18 * * 1' # weekly, Monday 18:23 UTC
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'fuzz/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/fuzz.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'fuzz/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/fuzz.yml'
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [dsl_split, pathspec_compile]
+    env:
+      # The repository pins 1.88 with rust-toolchain.toml; cargo-fuzz needs
+      # nightly, and this variable takes precedence over the toolchain file.
+      RUSTUP_TOOLCHAIN: nightly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          # cargo-fuzz rebuilds std (-Z build-std), which needs the sources.
+          components: rust-src
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Run ${{ matrix.target }}
+        working-directory: fuzz
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=60

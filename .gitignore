@@ -4,3 +4,4 @@
 /dist/release/
 __pycache__/
 *.py[cod]
+/fuzz/target/

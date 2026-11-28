@@ -44,6 +44,8 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests (includes the agent contract suite)
         run: cargo test --all-targets --locked
+      - name: Test inventory parser selftest
+        run: python .github/scripts/check_test_count.py --selftest
       - name: Test inventory matches the documented count
         run: python .github/scripts/check_test_count.py
       - name: Contract docs, required files and fixture tree
