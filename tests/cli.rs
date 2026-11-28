@@ -533,6 +533,106 @@ fn post_filters_that_remove_every_file_are_not_silent() {
 }
 
 #[test]
+fn upstream_closing_stdin_is_eof_not_a_read_error() {
+    // A real pipe, unlike the mocks in tests/lib_run.rs. An upstream that
+    // exits only closes the write end: ux sees EOF, keeps the complete
+    // records it read and exits 0, like every other filter. Whether the
+    // upstream succeeded is the shell's business (pipefail), not ux's.
+    let mut child = ProcessCommand::new(env!("CARGO_BIN_EXE_ux"))
+        .args([
+            "-f",
+            "jsonl",
+            "-O",
+            "text",
+            "-e",
+            "jq(.n)",
+            "--error-format",
+            "json",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"{\"n\":1}\n{\"n\":2}\n").unwrap();
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n2\n");
+    assert!(
+        output.stderr.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn upstream_cut_off_inside_a_record_is_reported() {
+    // Closing the pipe mid-record leaves a truncated last line. That is a real
+    // error (exit 1); the complete records before it stay visible.
+    let mut child = ProcessCommand::new(env!("CARGO_BIN_EXE_ux"))
+        .args(["-f", "jsonl", "-O", "text", "-e", "jq(.n)"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"{\"n\":1}\n{\"n\":2").unwrap();
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("invalid JSONL record"),
+        "{:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn format_mixups_point_at_the_right_flag() {
+    // JSON Lines read as one document -> suggests -f jsonl.
+    let output = ux()
+        .args(["-f", "auto", "-O", "text", "-e", "jq(.n)"])
+        .write_stdin("{\"n\":1}\n{\"n\":2}\n")
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(stderr.contains("-f jsonl"), "{stderr}");
+
+    // One pretty-printed document read as JSON Lines -> suggests -f json.
+    let output = ux()
+        .args(["-f", "jsonl", "-O", "text", "-e", "jq(.n)"])
+        .write_stdin("{\n  \"n\": 1\n}\n")
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(stderr.contains("pass -f json"), "{stderr}");
+    assert!(!stderr.contains("-f jsonl"), "{stderr}");
+
+    // A plain malformed document gets no misleading hint.
+    let output = ux()
+        .args(["-f", "json", "-O", "text", "-e", "jq(.n)"])
+        .write_stdin("{oops")
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(stderr.contains("invalid JSON"), "{stderr}");
+    assert!(
+        !stderr.contains("-f jsonl") && !stderr.contains("pass -f json"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn check_stage_asserts_each_record_and_passes_through() {
     // check() passes the record through unchanged when the filter is truthy.
     ux().args(["-f", "jsonl", "-O", "text", "-e", "check(.n > 0) | jq(.n)"])

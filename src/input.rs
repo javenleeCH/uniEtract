@@ -51,9 +51,35 @@ fn process_json(
     sink: &mut dyn ItemSink,
 ) -> Result<(), AppError> {
     let source = read_utf8_limited(reader, base, limit)?;
-    let value = serde_json::from_str(&source)
-        .map_err(|error| AppError::Runtime(format!("{base}: invalid JSON: {error}")))?;
+    let value = serde_json::from_str(&source).map_err(|error| {
+        // The most common way to get here is JSON Lines read as one document.
+        let hint = if holds_several_json_values(&source) {
+            "; the input holds several JSON values: if this is JSON Lines, pass -f jsonl"
+        } else {
+            ""
+        };
+        AppError::Runtime(format!("{base}: invalid JSON: {error}{hint}"))
+    })?;
     emit(Value::Data(value), base, sink)
+}
+
+/// True when `source` parses as a first JSON value followed by more input.
+/// A single malformed document (no complete first value) returns false, so
+/// the "-f jsonl" hint is only suggested when it can actually be right.
+fn holds_several_json_values(source: &str) -> bool {
+    let mut values = serde_json::Deserializer::from_str(source).into_iter::<JsonValue>();
+    matches!(values.next(), Some(Ok(_))) && values.next().is_some()
+}
+
+/// A record that ends in the middle of a value is what you get when one
+/// multi-line JSON document is fed to `-f jsonl` (or when a producer was cut
+/// off). serde_json classifies both as `Eof`.
+fn eof_hint(error: &serde_json::Error) -> &'static str {
+    if error.classify() == serde_json::error::Category::Eof {
+        "; if this is one multi-line JSON document, pass -f json"
+    } else {
+        ""
+    }
 }
 
 fn process_jsonl(
@@ -72,7 +98,10 @@ fn process_jsonl(
         record += 1;
         let origin = base.with_record(record).at_line(line_number);
         let value = serde_json::from_str(&line).map_err(|error| {
-            AppError::Runtime(format!("{origin}: invalid JSONL record: {error}"))
+            AppError::Runtime(format!(
+                "{origin}: invalid JSONL record: {error}{}",
+                eof_hint(&error)
+            ))
         })?;
         emit(Value::Data(value), &origin, sink)?;
     }

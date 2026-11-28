@@ -117,7 +117,7 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 | `io` | IO 错误 | 1 |
 | `warning` | 非致命告警 | 0 |
 
-**BrokenPipe（0.4.0 行为）**：判定按 **I/O 方向**。**输出侧** `AppError::Io(BrokenPipe)` 视为正常终止（退出 0、不写诊断，例 `| head` 提前关闭）；**输入侧**读失败——含上游管道破裂——一律包装为 `Runtime` 并输出 `runtime(1)` 诊断。`source.rs` 的 `fill_buf` 与 `input.rs` 的逐行 `read_until` 均显式 `map_err` 为 `Runtime`，与整文档读一致，因此输入侧不再有「裸 `Io` 被误判为输出侧成功」的路径。
+**BrokenPipe（0.4.0 行为）**：判定按 **I/O 方向**。**输出侧** `AppError::Io(BrokenPipe)` 视为正常终止（退出 0、不写诊断，例 `| head` 提前关闭）；**输入侧**的读操作一旦报错就包装为 `Runtime` 并输出 `runtime(1)` 诊断（上游提前退出只是关闭管道，表现为 EOF 而非读错误：已读到的完整记录照常处理，退出 0）。`source.rs` 的 `fill_buf` 与 `input.rs` 的逐行 `read_until` 均显式 `map_err` 为 `Runtime`，与整文档读一致，因此输入侧不再有「裸 `Io` 被误判为输出侧成功」的路径。
 
 `--list`（别名 `--dry-run`）不打开文件、不需要 `-e`；`--completions` 支持 bash / zsh / fish / powershell / elvish；`--quiet` 的别名为 `--silent`。
 
@@ -133,13 +133,13 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 ## 7. 测试与门禁
 
-Rust 测试共 **182 项**：
+Rust 测试共 **186 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
-| `src/*` 内嵌单测 | 93 | 各模块单元行为，含 `pathspec.rs` 11 项 |
+| `src/*` 内嵌单测 | 94 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
 | `tests/agent.rs` | 23 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format |
-| `tests/cli.rs` | 38 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案 |
+| `tests/cli.rs` | 41 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示 |
 | `tests/jq_compat.rs` | 3 | jq 兼容性夹具 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |
 | `tests/pathspec.rs` | 11 | `--path-spec` CLI 端到端、`captures()` 注入、`--sort-by`、`--root` 锚定 |
@@ -149,9 +149,11 @@ Rust 测试共 **182 项**：
 
 - `sample/smoke.py` 45 条冒烟；`sample/export_cases.py --check` 保证 `sample/CASES.md` 与用例同步。
 - `.github/scripts/check_contract_docs.py`：断言必需文件存在、扫描过期契约文案、校验 12 个 NativeHeap 夹具。
-- `.github/scripts/check_test_count.py`：以 `cargo test -- --list` 的汇总行统计测试数并锚定 182。
+- `.github/scripts/check_test_count.py`：让 cargo 报出全部测试可执行文件，逐个 `--list` 取数量，按位置与上表逐行对账；脚本里不写死任何数字，`--write` 刷新上表，`--selftest` 离线自检解析逻辑。
+- `.github/scripts/check_skill_zip.py`：校验 `dist/ux-extract.zip` 与 `.agents/skills/ux-extract/` 逐文件（名称与 sha256）一致；`--write` 确定性地重建。
 - `.github/scripts/check_fuzz_manifest.py`：`cargo metadata --manifest-path fuzz/Cargo.toml --locked --format-version 1`。
-- `.github/workflows/ci.yml`：双 OS `verify`（fmt / clippy `-D warnings` / test / release / smoke / 三个 Python 门禁）与 Rust 1.88 `msrv` job；工具链固定为 1.88，避免 `-D warnings` 被新 lint 破坏；无 `python -c` 内联，bash 与 pwsh 行为一致。
+- `.github/workflows/ci.yml`：双 OS `verify`（fmt / clippy `-D warnings` / test / 测试表对账及其解析自检 / release / smoke / Python 门禁与反馈脚本自检）与 Rust 1.88 `msrv` job；工具链固定为 1.88，避免 `-D warnings` 被新 lint 破坏；无 `python -c` 内联，bash 与 pwsh 行为一致。
+- `.github/workflows/fuzz.yml`：用 libFuzzer 各跑 60 秒 `dsl_split` 与 `pathspec_compile`。需要 nightly 和 sanitizer 构建，所以只在 `src/`、`fuzz/` 或依赖清单变化时、手动触发或每周定时运行；两个解析器的确定性随机测试则在每次 `cargo test` 里执行。
 
 ## 8. 生效的架构决策
 

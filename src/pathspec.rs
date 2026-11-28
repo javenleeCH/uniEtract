@@ -723,4 +723,37 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn generated_specs_never_panic_and_are_rejected_with_usage() {
+        // Structured random input over the pieces the hand-written lexers
+        // care about. `compile` must always return; when it rejects, the
+        // rejection is an exit-2 error, never a panic. Coverage-guided fuzzing
+        // of the same entry point lives in fuzz/fuzz_targets/pathspec_compile.rs.
+        const PIECES: [&str; 21] = [
+            "data", "/", "{", "}", "a", ":", "re", "glob", r"\d", "{2}", "(", ")", "(?:", "|", "[",
+            "]", r"\\", "*", ".", "-", "x:y",
+        ];
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 33) as usize
+        };
+        let mut accepted = 0;
+        for _ in 0..5000 {
+            let mut spec = String::new();
+            for _ in 0..next() % 28 {
+                spec.push_str(PIECES[next() % PIECES.len()]);
+            }
+            match compile(&spec) {
+                Ok(compiled) => {
+                    assert!(compiled.segment_count() >= 1);
+                    assert!(compiled.capture_names().count() <= 32);
+                    accepted += 1;
+                }
+                Err(error) => assert_eq!(error.exit_code(), 2, "{spec} -> {error}"),
+            }
+        }
+        assert!(accepted > 0, "the generator never produced a valid spec");
+    }
 }
