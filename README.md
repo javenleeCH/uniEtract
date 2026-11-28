@@ -82,20 +82,44 @@ ux --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' sample/basic/
 
 `re(PATTERN)` 有捕获组时，每条匹配产出的对象同时含 `"0"`（完整匹配）、`"1"`/`"2"`…（编号捕获组，编号按 pattern 里左括号出现的顺序）与命名键（如 `"pss"`）。某次匹配里没参与匹配的编号组为 `null`（例如可选组）；按命名键取值更稳。
 
-参数字符串支持 `r"..."` / `r#"..."#` 原始字符串（任意井号数）与 `\n \r \t \\ \' \"` 六种转义。管道符只在括号深度为 0 且不在字符串内时切分，所以 jq 自身的 `.a | .b` 不会被误拆。没有「字面 `|`」转义。
+参数字符串支持 `r"..."` / `r#"..."#` 原始字符串（任意井号数）与 `\n \r \t \\ \' \"` 六种转义。管道符只在括号深度为 0 且不在字符串内时切分，所以 jq 自身的 `.a | .b` 不会被误拆。没有「字面 `|`」转义。阶段参数里可以换行，适合写带注释的 `(?x)` 正则正则注释用 `(?x)` 模式下的 `#`；Perl 风格的 `(?#...)` 不受支持。
 
 DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负责阶段名与字面量解码；阶段名以 Rust 的 `StageSpec` 为唯一事实来源。
 
 编译期会做**类型上界检查**：`slurp() | xpath(...)` 这类确定不可能的组合会在读取输入前报错（退出 2）。运行期仍保留值级类型检查，因为 `jq` 的输出类型取决于值。
+
+### `jq()` 阶段与 jq 的差异
+
+`jq()` 阶段由 jaq 求值（当前锁定 jaq-core 3.1.2、jaq-std 3.0.4、jaq-json 2.0.3）。常用的路径、字符串、正则、数学、时间、聚合、赋值、`reduce` / `foreach`、`label` / `break` 和解构语法都可用。下面是实测到的差异；`tests/jq_compat.rs` 把它们固定成测试，依赖升级后若有变化会在 CI 里暴露。
+
+| 方面 | jq | `ux` 的 `jq()` 阶段 |
+|---|---|---|
+| `-e`、`-f`、`-s` | `--exit-status`、`--from-file`、`--slurp` | `-e` 是管道表达式，`-f` 是输入格式；没有 `-s`，改用 `slurp()` 阶段 |
+| 顶层 `\|` | jq 自己的管道 | 分隔 `ux` 的阶段；jq 自己的管道写在括号里，如 `jq(.a \| .b)` |
+| 字符串结果 | JSON 字符串 | 文本值：`-O jsonl` 输出 `"x"`，`-O text` 输出不带引号的 `x` |
+| 对象键序 | 保留输入顺序 | 一律按字典序输出 |
+| `infinite`、`nan` | 一个极大的数 / `null` | 一律输出 `null` |
+| `from_entries` | 接受 `key`、`k`、`name` 等简写 | 只认 `key` / `value`；`k` / `v` 写法会把键丢成 `null` |
+| `debug`、`stderr` | 写到 stderr | 不产生任何输出，值原样通过 |
+| 跨记录 | `input`、`inputs` 读取后续输入 | 没有；跨记录先 `slurp()` |
+| 退出码 | 最后一条输出为 `null` 或 `false` 时是 1 | 只有 0 / 1 / 2，零匹配是 0 |
+
+**不支持**（编译期 `query`，退出 2）：
+
+- 格式化：`@csv`、`@tsv`、`@base32`、`@base32d`、`ascii`
+- 输入流：`input`、`inputs`、`input_filename`、`input_line_number`
+- 环境与位置：`$ENV`（`env` 可用）、`$__loc__`、`builtins`
+- 路径：`leaf_paths`、`tostream`、`truncate_stream`
+- 其他：`toarray`、`isvalid`、`getpath/2`、`ldexp`、`have_decnum`、`have_literal_numbers`、`date`、`dateadd`
 
 ## 输入与输出
 
 - 格式：JSON、JSONL/NDJSON、YAML（多文档）、TOML、XML、HTML、text/log、CSV/TSV。`-f auto` 先按扩展名，未知扩展名只保守嗅探 JSON 与 HTML/XML，其余按文本；YAML/TOML/CSV/JSONL 请显式指定 `-f`。
 - 编码：`--encoding utf-8|utf-16le|utf-16be|gbk|gb18030|auto`。BOM 会被剥离；`auto` 回退 GB18030 时会在 stderr 说明。UTF-16 不会被误判为二进制。转码前的原始字节也受 `--max-input-size` 约束，解码后不再二次套用同一上限。
 - 路径：文件、目录（递归）、glob、`-`（stdin）。目录默认忽略 `.git`/`target`/`node_modules` 等；`--exclude GLOB`、`--no-default-ignore`、`--max-depth` 控制范围；`--fuzzy QUERY` 是后置过滤，不做目录剪枝。`--list`（别名 `--dry-run`）只输出待处理清单而不读文件；`--no-stdin` 显式拒绝 stdin。输出顺序按相对路径字典序，处理永远串行。`--list` 清单每行带 `type` / `path`（及 `--path-spec` 的 `captures`），并追加 `format`（仅当格式可从 `-f` 或扩展名确定；内容无关提示，未知扩展名省略该字段）。
-- 输出：`-O jsonl`（默认，每行紧凑 JSON）、`-O text`（原样文本）、`-O json`（聚合成数组，默认缩进 2 空格，`--compact` 关闭）。换行恒为 LF。
+- 输出：`-O jsonl`（默认，每行紧凑 JSON）、`-O text`（原样文本）、`-O json`（聚合成数组，默认缩进 2 空格，`--compact` 关闭）。换行恒为 LF。对象键一律按字典序输出，不是输入顺序。
 - `--with-source` 包成 `{value, source:{path,line,record}}`；与 `-O text` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符（Windows 上也如此），两份输出可直接对账。
-- 体积：`--max-input-size`（整文档格式）、`--max-record-size`（单行/单记录/切分片段）。`0` 表示不限。
+- 体积：`--max-input-size`（整文档格式）、`--max-record-size`（单行/单记录/切分片段）。`0` 表示不限。上限按字节计，恰好等于上限时通过。CSV/TSV 的记录大小只计各字段内容的字节：字段间的分隔符、包裹字段的引号、记录结尾的换行不计；引号内部（属于字段内容）的换行照常计入。
 - 结果：`--max-results N` 在第 N+1 条时报错退出 1，立即终止且不输出残缺聚合，不静默截断。
 - 诊断：`--error-format text|json`（默认 text）控制 stderr 编码；`--quiet`（别名 `--silent`）压制**非结果影响**的 warning，错误始终输出。改变结果集的 warning（`no input files matched` / `binary input skipped` / `incompatible` / `empty file` / `processed ... 0 results` 等）**不受 `--quiet` 压制**，JSON 模式带 `"category":"result_set"`。
 
@@ -114,7 +138,8 @@ DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负
 - 与位置参数 `PATH|GLOB` 互斥；可与 `--root`、`--exclude`、`--fuzzy`（后置过滤）、`--no-default-ignore`、`--sort-by CAPTURE[:num]` 组合。段级剪枝：不匹配的中间目录根本不会被进入。`--sort-by` 按命名捕获排序——`CAPTURE` 字符串比较，`CAPTURE:num` 数值比较（两侧均可解析为整数时，否则回退字符串）；修复时间戳/序号目录的字典序错序（`10min` 排在 `2min` 前）。捕获名必须是 spec 会产出的，否则在打开目录前返回 `Usage(2)`。
 - 发现阶段三类异常（`read_dir` 打开失败、`ReadDir` 单条目失败、`file_type` 失败）会输出 warning 而不是静默跳过；它们是结果影响型告警，**不受 `--quiet` 压制**。
 - `glob` 占位不支持字符类（`[...]`，含字面 `]`），需要时改用 `{name:re:...}`；`re:` 片段禁止顶层 `|` 与不配平括号，避免悄悄逃逸捕获组、让段级剪枝静默失效。
-- captures 在 JSON 对象里按名字**字典序**输出（不是 spec 中的出现顺序）；同名捕获（含嵌套组与显式占位跨段重名）在编译期拒绝；嵌套命名组计入 32 个捕获的预算。
+- captures 在 JSON 对象里按名字**字典序**输出（不是 spec 中的出现顺序）；同名捕获（含嵌套组与显式占位跨段重名）在编译期拒绝。
+- 上限：全 spec 最多 64 段、32 个命名捕获，`re:` 片段里的嵌套命名组和显式占位一起计入。超出时在打开任何目录之前返回 `Usage(2)`，报错写明 `too many captures (limit 32)` 或 `too many segments (limit 64)`。文件名字段很多、放不下时，把匹配拆成两次，或只给真正要用的字段建命名组。
 - `re:` 片段里可以写嵌套命名组拆文件名字段：`{file:re:.*(?<ts>\d{8}_\d{6})_(?<seq>\d+)_hidumper\.txt}` 会产出 `file` / `ts` / `seq` 三个捕获；片段内的冒号（如 `\d{2}:\d{2}`）合法。
 - 转义只支持 `\{` / `\}` / `\\` 三种；其他 `\X` 保留为字面两字符。
 
@@ -242,12 +267,12 @@ python sample/export_cases.py --check
 
 `smoke.py` 通过 subprocess 直接调用 `ux`（不经过 shell），因此不受 MSYS2 的 `//a` 路径转换影响；CI 在 `cargo build --release` 之后自动运行它。`CASES.md` 里的 bash 命令在 Git Bash 下执行前需 `export MSYS2_ARG_CONV_EXCL='*'`，清单内已注明。
 
-CI 固定 Rust 1.88（含 rustfmt / clippy）。本机若是更新的 stable，某些 lint 只在 1.88 报（例如 `clippy::uninlined_format_args`），因此提交前用同一工具链复现门禁：
+CI 固定 Rust 1.88（含 rustfmt / clippy）。仓库的 `rust-toolchain.toml` 钉住了 1.88.0，rustup 会自动安装并切换，所以直接运行即可，不需要再写 `+1.88.0`：某些 lint 只在 1.88 报（例如 `clippy::uninlined_format_args`），用更新的 stable 本地通过不代表 CI 通过。
 
 ```powershell
-cargo +1.88.0 fmt --check
-cargo +1.88.0 clippy --all-targets --locked -- -D warnings
-cargo +1.88.0 test --all-targets --locked
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --all-targets --locked
 ```
 
 改动了测试数量或 `.agents/skills/` 下的文件时，用下面两条命令刷新对应的受控产物。CI 会逐项校验，不一致就失败：

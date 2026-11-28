@@ -176,6 +176,8 @@ PATH SPEC
   positional paths.
   glob rejects [...] character classes; re: rejects top-level | and unbalanced
   parentheses. --max-depth is ignored here (segment count defines depth).
+  Up to 64 segments and 32 named captures in total, nested groups included;
+  more is Usage(2) before any directory is opened.
 
 ROADMAP
   0.4.0 ships --path-regex/--root alongside --path-spec and an opt-in

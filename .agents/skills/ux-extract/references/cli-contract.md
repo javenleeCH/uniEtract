@@ -117,6 +117,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 - HTML 容错树会插入隐式 `<tbody>` 并折叠标签/属性名为小写，`//table/tr`、`//A` 可能静默零匹配。
 - CSV 字段一律字符串，数值比较前用 `jq(.n |= tonumber)`。
 - `regex` crate 无回溯引用、无 lookaround。
+- `jq()` 阶段由 jaq 求值，不是完整的 jq：没有 `input` / `inputs`、`@csv` / `@tsv`、`$ENV`（`env` 可用）；`from_entries` 只认 `key` / `value`；`debug` / `stderr` 不产生任何输出；对象键按字典序输出；字符串结果是文本值，`-O text` 下不带引号。完整清单见 README 的「`jq()` 阶段与 jq 的差异」。
 - Windows Git Bash / MSYS2 会把 `-e` 里的 `//a`、`//b:book` 当 UNC 路径改写。执行前设 `MSYS2_ARG_CONV_EXCL='*'` 或改用 PowerShell。
 - `--skip-incompatible` 只判断首阶段与源文件类型，阶段链中段的类型不匹配仍是错误。
 - 默认 64 KiB 输出缓冲；长驻管道（如 `tail -f`）务必加 `--line-buffered`。

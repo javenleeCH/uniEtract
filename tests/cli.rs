@@ -852,39 +852,37 @@ fn size_limits_pass_at_exactly_the_limit_and_fail_one_byte_below() {
 
 #[test]
 fn csv_record_size_counts_field_bytes_without_delimiters() {
-    // "1,ok" is 4 bytes on the wire, but the limit counts the fields' own
-    // bytes (3): 3 passes and 2 fails. The README states this rule.
-    let input = "id,ok\n1,ok\n";
-    ux().args([
-        "-f",
-        "csv",
-        "--max-record-size",
-        "3",
-        "-O",
-        "text",
-        "-e",
-        "jq(.id)",
-    ])
-    .write_stdin(input)
-    .assert()
-    .success()
-    .stdout("1\n");
-    ux().args([
-        "-f",
-        "csv",
-        "--max-record-size",
-        "2",
-        "-O",
-        "text",
-        "-e",
-        "jq(.id)",
-    ])
-    .write_stdin(input)
-    .assert()
-    .code(1)
-    .stderr(predicate::str::contains(
-        "CSV record exceeds --max-record-size",
-    ));
+    // The limit counts the fields' own bytes: delimiters, the quotes around
+    // a field and the record terminator are left out; a line break inside a
+    // quoted field is content and counts. The README states this rule.
+    let cases: &[(&str, usize)] = &[
+        ("1,ok", 3),
+        ("\"12345678901234567890\",x", 21),
+        ("\"ab\ncd\",y", 6),
+    ];
+    for (record, field_bytes) in cases {
+        let input = format!("id,x\n{record}\n");
+        let run = |limit: usize| {
+            ux().args([
+                "-f",
+                "csv",
+                "--max-record-size",
+                &limit.to_string(),
+                "-O",
+                "jsonl",
+                "-e",
+                "jq(.id | length)",
+            ])
+            .write_stdin(input.as_bytes().to_vec())
+            .assert()
+        };
+        run(*field_bytes).success();
+        run(field_bytes - 1)
+            .code(1)
+            .stderr(predicate::str::contains(
+                "CSV record exceeds --max-record-size",
+            ));
+    }
 }
 
 #[test]

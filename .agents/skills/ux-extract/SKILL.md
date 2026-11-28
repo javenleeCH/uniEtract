@@ -20,7 +20,7 @@ description: This skill should be used when an agent needs to extract structured
 ## Prerequisites
 
 1. Locate the binary: prefer `ux` on PATH; otherwise `target/release/ux` (`ux.exe` on Windows) after `cargo build --release --locked`.
-2. Run `python <skill-directory>/scripts/ux_probe.py` from the working directory that contains the target files. Read its JSON report; stop and fix the environment when `ok` is false. The script resolves `ux` on PATH or a local `target/release|debug` build.
+2. Run `python <skill-directory>/scripts/ux_probe.py` from the working directory that contains the target files. Read its JSON report; stop and fix the environment when `ok` is false. The script resolves `ux` on PATH or a local `target/release|debug` build. If Python is unavailable, skip the probe and check by hand instead: `ux --version` and `ux --help` must both succeed, and `--help` must show the `STAGES` and `AGENT CONTRACT` sections.
 3. Read `ux --help` for the stage reference when the pipeline syntax is uncertain.
 
 ## Workflow

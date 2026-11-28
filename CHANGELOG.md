@@ -14,6 +14,7 @@
   - 新增 `.github/workflows/fuzz.yml`，用 libFuzzer 冒烟运行两个 fuzz target（此前只校验清单能解析，从未执行）；`src/pathspec.rs` 新增 5000 条生成式 spec 的随机测试，任何拒绝都是退出 2 且不 panic。
   - `check_release_version.py` 现在还检查 README 与 `INSTALL.md` 里钉住版本的下载链接（`releases/download/v<版本>/`）都指向当前版本，并在每次检查前先跑一遍离线自检；`Cargo.toml` 补上 `repository`；`--help` 的 AGENT CONTRACT 段补上 Git Bash / MSYS2 把 `//a` 改写成路径的提示。
   - 新增 `tests/snapshot.rs`：把 stdout 和 stderr 同 `tests/snapshots/` 下提交的文件逐字节比较（`-O json` 的排版与键序、`--with-source`、raw 与 `split()`、`--list` 清单、结构化 warning、格式提示、`--require-match`、长帮助），让「多次调用字节级稳定」有物证；有意改动输出后用 `UX_BLESS=1` 重新生成并审阅 diff。
+  - `tests/jq_compat.rs` 从 3 项扩到 7 项：把 README「`jq()` 阶段与 jq 的差异」里的支持与不支持清单固定成测试，依赖升级后若行为变化会在 CI 里暴露。
 
 ### 测试
 
@@ -23,6 +24,8 @@
 
 - **更正（stdin 的 EOF 语义）**：此前 README 与 skill 写「`rc=0` 且输出为空只可能是真零匹配」，属于过度承诺。实测上游命令提前退出只是关闭管道，`ux` 读到的是 EOF 而不是读错误：已读到的完整记录照常处理、退出 0，只有记录在中途被截断才报错。因此 stdin 输入下的空 `rc=0` 仍可能是上游什么都没写就退出了；需要确定性时改用文件输入或 shell 的 `pipefail`。新增两条真实 stdin 管道的集成测试把这一行为固定下来。
 - README 快速开始改用 `sample/` 下的真实文件，每条命令都能直接运行并标注实际输出；发布流程删掉并不存在的 `github` remote；skill 的硬规则补上 HTML 隐式 `<tbody>` 与小写折叠；recipes 新增聚合一节（`slurp()` 之后的分组、求和与拍平）。
+- README 新增「`jq()` 阶段与 jq 的差异」：基于逐个实测（约 130 个常用表达式）列出参数含义、字符串结果、键序、`infinite`/`nan`、`from_entries`、`debug`/`stderr`、跨记录与退出码九处差异，以及确实不支持的函数清单。此前只有「只保证实测过的函数」一句，既没有说清缺什么，也低估了覆盖面。
+- 文档补齐几处此前没写明的行为：`--path-spec` 的 64 段 / 32 捕获上限及其报错文本（`--help` 同步）；`-O json` / `-O jsonl` 的对象键按字典序输出；`--max-*-size` 恰好等于上限时通过，CSV/TSV 的记录大小只计字段内容；阶段参数可以换行，正则注释用 `(?x)`；SKILL 在没有 Python 时如何跳过预检；README 的工具链说明改为依赖 `rust-toolchain.toml`，不再手写 `+1.88.0`。
 
 ## 0.4.1 — 2026-11-28
 
