@@ -573,6 +573,126 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
 }
 
 #[test]
+fn require_match_turns_an_empty_result_into_exit_one() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "abc\n").unwrap();
+
+    // A genuine zero match over files: the error replaces the zero-result
+    // warning and is the only diagnostic.
+    let output = ux()
+        .args([
+            "-f",
+            "text",
+            "-O",
+            "text",
+            "-e",
+            r#"re(r"ZZZ")"#,
+            "--require-match",
+            "--error-format",
+            "json",
+            dir.path().to_str().unwrap(),
+        ])
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let diagnostics = json_lines(&output.stderr);
+    assert_eq!(diagnostics.len(), 1, "{:?}", text(&output.stderr));
+    assert_eq!(diagnostics[0]["code"], "no_match");
+    assert_eq!(diagnostics[0]["exit_code"], 1);
+    assert!(
+        diagnostics[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--require-match")
+    );
+
+    // An empty stdin is the shape an upstream leaves when it wrote nothing.
+    let output = ux()
+        .args([
+            "-f",
+            "jsonl",
+            "-O",
+            "text",
+            "-e",
+            "jq(.n)",
+            "--require-match",
+            "--error-format",
+            "json",
+        ])
+        .write_stdin("")
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let diagnostics = json_lines(&output.stderr);
+    assert_eq!(diagnostics.len(), 1, "{:?}", text(&output.stderr));
+    assert_eq!(diagnostics[0]["code"], "no_match");
+
+    // A run that produced results is unaffected.
+    let output = ux()
+        .args([
+            "-f",
+            "jsonl",
+            "-O",
+            "text",
+            "-e",
+            "jq(.n)",
+            "--require-match",
+        ])
+        .write_stdin("{\"n\":1}\n")
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+    assert!(output.stderr.is_empty(), "{:?}", text(&output.stderr));
+}
+
+#[test]
+fn require_match_covers_empty_inventories() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "x").unwrap();
+    let none = format!("{}/*.none", dir.path().to_str().unwrap());
+
+    // --list: an empty inventory is a failure.
+    let output = ux()
+        .args(["--list", "--require-match", "--error-format", "json", &none])
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let diagnostics = json_lines(&output.stderr);
+    assert_eq!(diagnostics.last().unwrap()["code"], "no_match");
+
+    // So is a run whose input set is empty.
+    let output = ux()
+        .args([
+            "-e",
+            "text()",
+            "--require-match",
+            "--error-format",
+            "json",
+            &none,
+        ])
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    let diagnostics = json_lines(&output.stderr);
+    assert_eq!(diagnostics.last().unwrap()["code"], "no_match");
+
+    // A non-empty inventory stays a success.
+    ux().args(["--list", "--require-match", dir.path().to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("a.txt"));
+}
+
+#[test]
 fn version_is_discoverable() {
     ux().args(["--version"])
         .assert()

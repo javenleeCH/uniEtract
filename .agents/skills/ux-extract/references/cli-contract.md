@@ -26,6 +26,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `--completions SHELL` | bash / zsh / fish / powershell / elvish |
 | `--error-format` | `text`（默认）\| `json` |
 | `--quiet`, `--silent` | 只压**非结果影响** warning，错误照常输出；结果影响 warning（跳文件/空文件/没命中/零匹配）照出，JSON 带 `"category":"result_set"` |
+| `--require-match` | 没有任何结果时退出 1（`code: no_match`），不区分原因；`--list` 清单为空同样退出 1。输入来自管道、或空结果必须算失败时使用 |
 | `--no-stdin` | 完全拒绝 stdin（隐式或 `-`），CI / agent 必加 |
 | `--with-source` | 输出 `{value, source:{path,line,record,captures}}`；与 `-O text` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符，可直接对账 |
 | `--fuzzy QUERY` | 对归一化相对路径做后置模糊过滤（不做目录剪枝） |
@@ -83,6 +84,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `eval` | 求值阶段失败 | 1 |
 | `runtime` | 运行期错误（含收敛后的 panic） | 1 |
 | `limit_exceeded` | `--max-results` 触顶 | 1 |
+| `no_match` | `--require-match` 下没有任何结果（含 `--list` 清单为空） | 1 |
 | `io` | IO 错误 | 1 |
 | `warning` | 非致命告警 | 0 |
 
@@ -98,7 +100,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 
 | stderr | 含义 | 动作 |
 |---|---|---|
-| 空 | stdin 读到 EOF 且没有记录匹配；也可能是上游命令什么都没写就退出了 | 复核表达式与 `-f`；输入来自管道且要确定性时，改用文件或 `pipefail` |
+| 空 | stdin 读到 EOF 且没有记录匹配；也可能是上游命令什么都没写就退出了 | 复核表达式与 `-f`；输入来自管道且要确定性时，改用文件或 `pipefail`，或加 `--require-match` 让空结果直接失败 |
 | `no input files matched` | glob / 目录 / `--path-spec` 没命中 | `ux --list` 复核输入集 |
 | `no input files left after --fuzzy/--path-regex filtering` | 发现的文件被后置过滤全部滤掉 | 去掉过滤条件跑 `ux --list`，再检查 `--fuzzy` / `--path-regex` |
 | `binary input skipped` / `incompatible` | 文件被跳过 | 加 `--force-text` 或调整首阶段 |

@@ -114,8 +114,11 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 | `eval` | 求值阶段失败 | 1 |
 | `runtime` | 运行期错误（含收敛后的 panic） | 1 |
 | `limit_exceeded` | 结果数触顶 | 1 |
+| `no_match` | `--require-match` 下没有任何结果（`--list` 清单为空同样适用） | 1 |
 | `io` | IO 错误 | 1 |
 | `warning` | 非致命告警 | 0 |
+
+`--require-match` 把「没有任何结果」变成 `no_match(1)`，不区分是输入集为空还是流水线没有产出；它是管道场景下唯一能把「上游什么都没写」变成失败的手段，因为上游提前退出在 `ux` 这边只是 EOF。
 
 **BrokenPipe（0.4.0 行为）**：判定按 **I/O 方向**。**输出侧** `AppError::Io(BrokenPipe)` 视为正常终止（退出 0、不写诊断，例 `| head` 提前关闭）；**输入侧**的读操作一旦报错就包装为 `Runtime` 并输出 `runtime(1)` 诊断（上游提前退出只是关闭管道，表现为 EOF 而非读错误：已读到的完整记录照常处理，退出 0）。`source.rs` 的 `fill_buf` 与 `input.rs` 的逐行 `read_until` 均显式 `map_err` 为 `Runtime`，与整文档读一致，因此输入侧不再有「裸 `Io` 被误判为输出侧成功」的路径。
 
@@ -133,13 +136,13 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 ## 7. 测试与门禁
 
-Rust 测试共 **186 项**：
+Rust 测试共 **190 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
-| `src/*` 内嵌单测 | 94 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
-| `tests/agent.rs` | 23 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format |
-| `tests/cli.rs` | 41 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示 |
+| `src/*` 内嵌单测 | 95 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
+| `tests/agent.rs` | 25 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format |
+| `tests/cli.rs` | 42 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示 |
 | `tests/jq_compat.rs` | 3 | jq 兼容性夹具 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |
 | `tests/pathspec.rs` | 11 | `--path-spec` CLI 端到端、`captures()` 注入、`--sort-by`、`--root` 锚定 |

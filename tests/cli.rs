@@ -592,6 +592,38 @@ fn upstream_cut_off_inside_a_record_is_reported() {
 }
 
 #[test]
+fn require_match_fails_when_the_upstream_wrote_nothing() {
+    // The motivating case for the flag: over stdin, an upstream that exits
+    // before writing anything is indistinguishable from a genuine zero match.
+    let mut child = ProcessCommand::new(env!("CARGO_BIN_EXE_ux"))
+        .args([
+            "-f",
+            "jsonl",
+            "-O",
+            "text",
+            "-e",
+            "jq(.n)",
+            "--require-match",
+            "--error-format",
+            "json",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdin.take().unwrap());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(r#""code":"no_match""#),
+        "{:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn format_mixups_point_at_the_right_flag() {
     // JSON Lines read as one document -> suggests -f jsonl.
     let output = ux()

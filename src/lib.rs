@@ -82,6 +82,11 @@ fn run_inner(
             Ok(inputs) => inputs,
             Err(error) => return reporter.error(&error),
         };
+        if inputs.is_empty() && cli.require_match {
+            return reporter.error(&AppError::NoMatch(
+                "--require-match: the input inventory is empty".to_owned(),
+            ));
+        }
         for input in inputs {
             let entry = match input {
                 Input::Stdin => json!({ "type": "stdin", "path": null }),
@@ -180,6 +185,7 @@ fn run_inner(
     let mut session = pipeline.session();
     let mut had_errors = false;
     let mut opened_files = 0_u64;
+    let mut read_stdin = false;
 
     for input in inputs {
         let captures: Option<Arc<JsonValue>> = match &input {
@@ -187,7 +193,10 @@ fn run_inner(
             _ => None,
         };
         let (reader, path): (Box<dyn BufRead + '_>, Option<Arc<PathBuf>>) = match input {
-            Input::Stdin => (Box::new(&mut *stdin), None),
+            Input::Stdin => {
+                read_stdin = true;
+                (Box::new(&mut *stdin), None)
+            }
             Input::File(path) | Input::Matched { path, .. } => match File::open(&path) {
                 Ok(file) => (Box::new(BufReader::new(file)), Some(Arc::new(path))),
                 Err(error) => {
@@ -293,14 +302,28 @@ fn run_inner(
         return reporter.error(&error);
     }
     // Observable zero-match: an Agent relying on exit codes alone cannot tell a
-    // genuine zero match from a silently skipped / empty input set. When at
-    // least one file was actually opened and the run produced zero results with
-    // no error, warn. This is result-affecting, so it survives --quiet.
-    if !had_errors && opened_files > 0 && output.emitted() == 0 {
-        reporter.warn_result_affecting(&format!(
-            "processed {opened_files} file{}, 0 results",
-            if opened_files == 1 { "" } else { "s" }
-        ));
+    // genuine zero match from a silently skipped / empty input set. When the run
+    // produced zero results with no error, say so; with --require-match the
+    // caller asked for that to be a failure instead.
+    if !had_errors && output.emitted() == 0 {
+        let source = if opened_files == 0 && read_stdin {
+            "stdin".to_owned()
+        } else {
+            format!(
+                "{} file{} opened",
+                opened_files,
+                if opened_files == 1 { "" } else { "s" }
+            )
+        };
+        if cli.require_match {
+            return reporter.error(&AppError::NoMatch(format!(
+                "--require-match: no results ({source})"
+            )));
+        }
+        if opened_files > 0 {
+            // Result-affecting, so it survives --quiet.
+            reporter.warn_result_affecting(&format!("processed {source}, 0 results"));
+        }
     }
     u8::from(had_errors)
 }

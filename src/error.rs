@@ -27,6 +27,12 @@ pub enum AppError {
     #[error("{0}")]
     Limit(String),
 
+    /// The run produced no results and `--require-match` was given. Without
+    /// the flag an empty result is a normal exit 0; this is the caller asking
+    /// to be told about it, e.g. to notice an upstream that wrote nothing.
+    #[error("{0}")]
+    NoMatch(String),
+
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -40,6 +46,7 @@ pub enum ErrorCode {
     Eval,
     Runtime,
     LimitExceeded,
+    NoMatch,
     Io,
 }
 
@@ -51,6 +58,7 @@ impl ErrorCode {
             Self::Eval => "eval",
             Self::Runtime => "runtime",
             Self::LimitExceeded => "limit_exceeded",
+            Self::NoMatch => "no_match",
             Self::Io => "io",
         }
     }
@@ -64,6 +72,7 @@ impl AppError {
             Self::Eval { .. } => ErrorCode::Eval,
             Self::Runtime(_) => ErrorCode::Runtime,
             Self::Limit(_) => ErrorCode::LimitExceeded,
+            Self::NoMatch(_) => ErrorCode::NoMatch,
             Self::Io(_) => ErrorCode::Io,
         }
     }
@@ -149,6 +158,11 @@ mod tests {
             (
                 AppError::Limit("--max-results".to_owned()),
                 "limit_exceeded",
+                1,
+            ),
+            (
+                AppError::NoMatch("--require-match".to_owned()),
+                "no_match",
                 1,
             ),
         ];

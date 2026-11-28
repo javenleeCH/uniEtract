@@ -394,6 +394,20 @@ mod tests {
     }
 
     #[test]
+    fn stage_arguments_may_contain_line_breaks() {
+        // A multi-line -e is how verbose regexes ((?x) with # comments) and
+        // long jq filters are written; line breaks are ordinary characters.
+        assert_eq!(
+            parse("jq(.\n.a)").unwrap(),
+            vec![StageSpec::Jq(".\n.a".to_owned())]
+        );
+        assert_eq!(
+            parse("re(r\"a\nb\")").unwrap(),
+            vec![StageSpec::Regex("a\nb".to_owned())]
+        );
+    }
+
+    #[test]
     fn unterminated_raw_string_then_deep_parens_is_a_query_error_not_a_abort() {
         // Regression for a review finding: `check_nesting` `break`s on an
         // unterminated raw string, so the hundreds of trailing `(` are not

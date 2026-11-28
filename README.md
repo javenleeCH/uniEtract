@@ -139,6 +139,8 @@ ux --path-spec 'data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/render_ser
 
 注意两种「没文件」的退出码**不同**：`--path-spec` 零匹配是「输入有效但路径没命中」→ `rc=0` + `no input files matched` warning；位置参数指向**不存在的路径**是输入错误 → `rc=1` `runtime`。`processed N file(s), 0 results` 是第三种情况：文件打开了、没有出错，但流水线一条结果都没产出。脚本按退出码分支时需区分「spec 没命中」与「路径打错了」。
 
+**空结果应当算失败时，加 `--require-match`**：没有任何结果就退出 1，stderr 是 `{"code":"no_match","exit_code":1,...}`。它不区分空结果的原因：没有命中任何文件、stdin 读到 EOF 时一条记录都没有、或流水线没有产出，都算失败；`--list` 的清单为空同样退出 1。输入来自管道时尤其有用：上游命令什么都没写就退出，`ux` 看到的只是 EOF，只有这个开关能把这种情况变成失败。
+
 ## 面向开发者与 Agent 的稳定契约
 
 CLI 会被脚本、CI 与 LLM 生成的命令直接调用。下列行为是**跨版本稳定保证**：
@@ -163,10 +165,11 @@ CLI 会被脚本、CI 与 LLM 生成的命令直接调用。下列行为是**跨
 {"code":"usage","exit_code":2,"message":"--with-source and -O text are mutually exclusive; ..."}
 {"code":"eval","exit_code":1,"message":"<stdin> (record 1): stage `jq`: boom","line":null,"path":null,"record":1,"stage":"jq"}
 {"code":"limit_exceeded","exit_code":1,"message":"--max-results (1) exceeded: refusing to silently truncate output"}
+{"code":"no_match","exit_code":1,"message":"--require-match: no results (1 file opened)"}
 {"code":"warning","exit_code":0,"message":"no input files matched"}
 ```
 
-`code` 取值：`query` / `usage` / `eval` / `runtime` / `limit_exceeded` / `io` / `warning`。前六类对应失败，`warning` 不表示失败；`eval` 额外提供 `stage` / `path` / `line` / `record`。字段只会追加，不会重命名。文本模式保持历史的 `ux: ...` 单行格式，脚本可按需切换。
+`code` 取值：`query` / `usage` / `eval` / `runtime` / `limit_exceeded` / `no_match` / `io` / `warning`。前七类对应失败，`warning` 不表示失败；`eval` 额外提供 `stage` / `path` / `line` / `record`。字段只会追加，不会重命名。文本模式保持历史的 `ux: ...` 单行格式，脚本可按需切换。
 
 推荐的 Agent 调用姿势：
 
@@ -174,17 +177,20 @@ CLI 会被脚本、CI 与 LLM 生成的命令直接调用。下列行为是**跨
 # 1. 确认输入集：不需要 -e，不打开文件内容
 ux --list .\logs\
 
-# 2. 静默 warning + 结构化错误，stdout 可直接按 JSONL 解析
+# 2. 压掉非结果影响的 warning + 结构化错误，stdout 可直接按 JSONL 解析
 ux --quiet --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' .\logs\
 
 # 3. 依据退出码与 stderr 的 code 决定重试（query/usage 改参数，runtime/io 查数据）
+
+# 4. 输入来自管道、或空结果必须算失败：加 --require-match，空结果退出 1（code no_match）
+ux --require-match --error-format json -f jsonl -e 'jq(select(.level == "ERROR"))' .\logs\
 ```
 
 `rc=0` 且 stdout 为空**不等于抽取失败**，按 stderr 与上下文判断：
 
 | stderr | 含义 | 建议动作 |
 |---|---|---|
-| 空 | stdin 读到 EOF 且没有记录匹配。如果输入来自管道，这也可能是上游命令失败后什么都没写：EOF 和上游失败在 `ux` 这边无法区分 | 复核表达式与输入格式（显式 `-f jsonl`、HTML 隐式 `<tbody>` 等）；需要确定性时改用文件输入或 shell 的 `pipefail` |
+| 空 | stdin 读到 EOF 且没有记录匹配。如果输入来自管道，这也可能是上游命令失败后什么都没写：EOF 和上游失败在 `ux` 这边无法区分 | 复核表达式与输入格式（显式 `-f jsonl`、HTML 隐式 `<tbody>` 等）；需要确定性时改用文件输入、shell 的 `pipefail`，或加 `--require-match` 让空结果直接失败 |
 | `no input files matched` | glob / 目录 / `--path-spec` 没命中 | 用 `ux --list` 复核输入集 |
 | `no input files left after --fuzzy/--path-regex filtering` | 发现的文件被后置过滤全部滤掉 | 去掉过滤条件跑 `ux --list`，再检查 `--fuzzy` / `--path-regex` |
 | `binary input skipped` / `incompatible` | 文件被跳过 | 按需加 `--force-text` 或调整首阶段 |
