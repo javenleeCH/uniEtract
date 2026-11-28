@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.88"
 description = "Composable JSON, XPath and regex extraction CLI"
 license = "MIT"
+repository = "https://github.com/javenleeCH/uniEtract"
 keywords = ["cli", "jq", "xpath", "regex", "extract"]
 categories = ["command-line-utilities", "text-processing"]
 

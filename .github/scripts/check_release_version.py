@@ -17,6 +17,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 LOCK_FIELD = re.compile(r'^(\w+)\s*=\s*"([^"]+)"', re.MULTILINE)
+# `releases/download/v<version>/` links pin one release by hand.
+PINNED = re.compile(r"releases/download/v(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/")
+# Documents that carry such links and must pin the current release.
+PINNED_DOCS = ("README.md", ".agents/skills/ux-extract/INSTALL.md")
 
 
 def cargo_version():
@@ -62,12 +66,44 @@ def changelog_section(version, text):
     return "\n".join(lines[start + 1:end]).strip()
 
 
+def pinned_versions(text):
+    """Versions a document pins through `releases/download/v<version>/`."""
+    return sorted({match.group(1) for match in PINNED.finditer(text)})
+
+
+def selftest():
+    """Offline check of the text-level helpers; runs before every real check."""
+    text = (
+        "latest/download/ux-extract.zip is not a pin\n"
+        "releases/download/v0.4.1/ux-extract.zip\n"
+        "releases/download/v0.3.0/ and again releases/download/v0.4.1/x\n"
+    )
+    checks = [
+        (pinned_versions(text) == ["0.3.0", "0.4.1"], "pinned versions, deduplicated and sorted"),
+        (pinned_versions("no links here") == [], "no pinned versions"),
+        (
+            changelog_section(
+                "1.2.3", "# Changelog\n\n## Unreleased\n\n- x\n\n## 1.2.3 - 2020-01-01\n\n- y\n\n## 1.0.0\n"
+            )
+            == "- y",
+            "changelog section stops at the next heading",
+        ),
+    ]
+    failed = [name for ok, name in checks if not ok]
+    for name in failed:
+        print(f"selftest failed: {name}")
+    return 1 if failed else 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", help="built ux executable to check with --version")
     parser.add_argument("--write-github-output", action="store_true")
     parser.add_argument("--notes", help="write release notes for this version to PATH")
     args = parser.parse_args()
+
+    if selftest():
+        return 1
 
     try:
         version = cargo_version()
@@ -103,6 +139,16 @@ def main():
     design = (ROOT / "docs/cli-design.md").read_text(encoding="utf-8")
     if tag not in design:
         errors.append(f"docs/cli-design.md does not reference {tag}")
+
+    # A download link that still names an old release is the easiest thing to
+    # miss when bumping the version.
+    for relative in PINNED_DOCS:
+        text = (ROOT / relative).read_text(encoding="utf-8")
+        for found in pinned_versions(text):
+            if found != version:
+                errors.append(
+                    f"{relative} pins a download link to v{found}, not {tag}"
+                )
 
     if args.binary:
         binary = Path(args.binary)
