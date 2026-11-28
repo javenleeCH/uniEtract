@@ -141,11 +141,21 @@ fn slurp_spans_files_and_empty_input_yields_empty_array() {
 
 #[test]
 fn slurp_with_json_output_produces_nested_array() {
-    ux().args(["-f", "jsonl", "-O", "json", "-e", "slurp() | jq(map(.n))"])
-        .write_stdin("{\"n\":1}\n{\"n\":2}\n")
+    // `-O json` wraps all results in one array, and slurp() has already made
+    // its single result an array of every record from every file. The shape
+    // [[record, record, ...]] is pinned by parsing, not by a substring.
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.jsonl"), "{\"n\":1}\n{\"n\":2}\n").unwrap();
+    fs::write(dir.path().join("b.jsonl"), "{\"n\":3}\n").unwrap();
+    let output = ux()
+        .args(["-f", "jsonl", "-O", "json", "-e", "slurp() | jq(.)"])
+        .arg(dir.path())
         .assert()
         .success()
-        .stdout(predicate::str::contains("[\n"));
+        .get_output()
+        .clone();
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value, serde_json::json!([[{"n": 1}, {"n": 2}, {"n": 3}]]));
 }
 
 #[test]
@@ -712,6 +722,364 @@ fn format_mixups_point_at_the_right_flag() {
         !stderr.contains("-f jsonl") && !stderr.contains("pass -f json"),
         "{stderr}"
     );
+}
+
+#[test]
+fn several_path_regex_patterns_must_all_match() {
+    let dir = tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("logs")).unwrap();
+    fs::create_dir_all(dir.path().join("data")).unwrap();
+    for relative in ["logs/a-app.log", "logs/b-app.log", "data/a-app.json"] {
+        fs::write(dir.path().join(relative), format!("{relative}\n")).unwrap();
+    }
+    let run = |patterns: &[&str]| {
+        let mut command = ux();
+        command.args(["-f", "text", "-O", "text", "-e", "text()"]);
+        for pattern in patterns {
+            command.args(["--path-regex", pattern]);
+        }
+        command.arg(dir.path()).output().unwrap()
+    };
+    let stdout =
+        |output: &std::process::Output| String::from_utf8_lossy(&output.stdout).into_owned();
+
+    let output = run(&[r"^logs/"]);
+    assert_eq!(stdout(&output), "logs/a-app.log\nlogs/b-app.log\n");
+
+    // Repeatable: every pattern has to match (AND).
+    let output = run(&[r"^logs/", r"a-app\.log$"]);
+    assert_eq!(stdout(&output), "logs/a-app.log\n");
+
+    // Contradictory patterns leave nothing; the run says so instead of
+    // exiting silently.
+    let output = run(&[r"^logs/", r"^data/"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("no input files left after --fuzzy/--path-regex filtering"),
+        "{:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn size_limits_pass_at_exactly_the_limit_and_fail_one_byte_below() {
+    // Whole-document formats count the raw input bytes.
+    let whole_document: &[(&str, &str, &str)] = &[
+        ("json", "{\"a\":1}", "jq(.a)"),
+        ("yaml", "a: 1", "jq(.)"),
+        ("toml", "a = 1", "jq(.)"),
+        ("xml", "<a>1</a>", "text()"),
+        ("html", "<p>1</p>", "text()"),
+    ];
+    for (format, input, pipeline) in whole_document {
+        let size = input.len().to_string();
+        let below = (input.len() - 1).to_string();
+        let output = ux()
+            .args([
+                "-f",
+                format,
+                "--max-input-size",
+                size.as_str(),
+                "-O",
+                "text",
+                "-e",
+                pipeline,
+            ])
+            .write_stdin(*input)
+            .assert()
+            .success()
+            .get_output()
+            .clone();
+        assert!(!output.stdout.is_empty(), "{format}: {output:?}");
+        ux().args([
+            "-f",
+            format,
+            "--max-input-size",
+            below.as_str(),
+            "-O",
+            "text",
+            "-e",
+            pipeline,
+        ])
+        .write_stdin(*input)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains("--max-input-size"));
+    }
+
+    // Line-oriented formats count the line without its terminator.
+    let lines: &[(&str, &str, &str, &str)] = &[
+        ("jsonl", "{\"a\":1}", "jq(.a)", "1"),
+        ("text", "abc", "text()", "abc"),
+    ];
+    for (format, line, pipeline, expected) in lines {
+        let size = line.len().to_string();
+        let below = (line.len() - 1).to_string();
+        ux().args([
+            "-f",
+            format,
+            "--max-record-size",
+            size.as_str(),
+            "-O",
+            "text",
+            "-e",
+            pipeline,
+        ])
+        .write_stdin(format!("{line}\n"))
+        .assert()
+        .success()
+        .stdout(format!("{expected}\n"));
+        ux().args([
+            "-f",
+            format,
+            "--max-record-size",
+            below.as_str(),
+            "-O",
+            "text",
+            "-e",
+            pipeline,
+        ])
+        .write_stdin(format!("{line}\n"))
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains("--max-record-size"));
+    }
+}
+
+#[test]
+fn csv_record_size_counts_field_bytes_without_delimiters() {
+    // "1,ok" is 4 bytes on the wire, but the limit counts the fields' own
+    // bytes (3): 3 passes and 2 fails. The README states this rule.
+    let input = "id,ok\n1,ok\n";
+    ux().args([
+        "-f",
+        "csv",
+        "--max-record-size",
+        "3",
+        "-O",
+        "text",
+        "-e",
+        "jq(.id)",
+    ])
+    .write_stdin(input)
+    .assert()
+    .success()
+    .stdout("1\n");
+    ux().args([
+        "-f",
+        "csv",
+        "--max-record-size",
+        "2",
+        "-O",
+        "text",
+        "-e",
+        "jq(.id)",
+    ])
+    .write_stdin(input)
+    .assert()
+    .code(1)
+    .stderr(predicate::str::contains(
+        "CSV record exceeds --max-record-size",
+    ));
+}
+
+#[test]
+fn csv_and_tsv_reject_empty_and_duplicate_headers() {
+    for (format, separator, label) in [("csv", ',', "CSV"), ("tsv", '\t', "TSV")] {
+        let empty = format!("id{separator}{separator}x{separator}1{separator}2{separator}3");
+        ux().args(["-f", format, "-O", "text", "-e", "jq(.)"])
+            .write_stdin(empty)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains(format!(
+                "{label} headers must not be empty"
+            )));
+        let duplicate = format!("id{separator}id{separator}1{separator}2");
+        ux().args(["-f", format, "-O", "text", "-e", "jq(.)"])
+            .write_stdin(duplicate)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains(format!(
+                "duplicate {label} header `id`"
+            )));
+    }
+}
+
+#[test]
+fn duplicate_namespace_prefixes_warn_and_the_last_binding_wins() {
+    let xml = r#"<r xmlns:b="urn:books"><b:t>x</b:t></r>"#;
+    let run = |bindings: &[&str]| {
+        let mut command = ux();
+        command.args(bindings).args([
+            "-f",
+            "xml",
+            "-O",
+            "text",
+            "-e",
+            r#"xpath("//b:t") | text()"#,
+        ]);
+        command
+            .write_stdin(xml)
+            .assert()
+            .success()
+            .get_output()
+            .clone()
+    };
+
+    // The later binding (urn:books) is the one the document uses.
+    let output = run(&["--ns", "b=urn:a", "--ns", "b=urn:books"]);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "x\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("duplicate --ns prefix `b`; the later binding wins"),
+        "{:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // Reversed, the overriding binding no longer matches the document.
+    let output = run(&["--ns", "b=urn:books", "--ns", "b=urn:a"]);
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[test]
+fn fuzzy_and_exclude_combine_and_list_agrees_with_the_run() {
+    let dir = tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("logs")).unwrap();
+    fs::create_dir_all(dir.path().join("data")).unwrap();
+    for relative in [
+        "logs/a-prod.log",
+        "logs/b-prod.log",
+        "logs/c-dev.log",
+        "data/a-prod.json",
+    ] {
+        fs::write(dir.path().join(relative), format!("{relative}\n")).unwrap();
+    }
+    let filters = ["--exclude", "data/*", "--fuzzy", "prod"];
+
+    let run = ux()
+        .args(filters)
+        .args(["-f", "text", "-O", "text", "-e", "text()"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "logs/a-prod.log\nlogs/b-prod.log\n"
+    );
+
+    // --list must show exactly the set the run processes.
+    let list = ux()
+        .args(filters)
+        .args(["--list"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(list.status.code(), Some(0));
+    let listed = String::from_utf8_lossy(&list.stdout).into_owned();
+    assert!(
+        listed.contains("a-prod.log") && listed.contains("b-prod.log"),
+        "{listed}"
+    );
+    assert!(!listed.contains("c-dev.log"), "{listed}");
+    assert!(!listed.contains("a-prod.json"), "{listed}");
+}
+
+#[test]
+fn skip_incompatible_follows_the_first_stage() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.json"), "{\"a\":1}").unwrap();
+    fs::write(dir.path().join("a.txt"), "abc\n").unwrap();
+    fs::write(dir.path().join("a.xml"), "<a>1</a>").unwrap();
+    let run = |pipeline: &str| {
+        ux().args(["--skip-incompatible", "-O", "text", "-e", pipeline])
+            .arg(dir.path())
+            .output()
+            .unwrap()
+    };
+    let stderr =
+        |output: &std::process::Output| String::from_utf8_lossy(&output.stderr).into_owned();
+
+    // xpath needs a node: only the XML file is processed.
+    let output = run(r#"xpath("//a") | text()"#);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+    let warnings = stderr(&output);
+    assert!(
+        warnings.contains("a.json") && warnings.contains("a.txt"),
+        "{warnings}"
+    );
+    assert!(!warnings.contains("a.xml"), "{warnings}");
+
+    // re needs text: the JSON document and the XML tree are skipped.
+    let output = run(r#"re(r"a")"#);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "a\n");
+    let warnings = stderr(&output);
+    assert!(
+        warnings.contains("a.json") && warnings.contains("a.xml"),
+        "{warnings}"
+    );
+    assert!(!warnings.contains("a.txt"), "{warnings}");
+
+    // First stages that accept any input skip nothing.
+    for pipeline in ["slurp() | jq(length)", "text()", "captures()"] {
+        let output = run(pipeline);
+        assert_eq!(output.status.code(), Some(0), "{pipeline}: {output:?}");
+        assert!(!stderr(&output).contains("incompatible"), "{pipeline}");
+    }
+
+    // check() takes data and text only, as its row in the stage table says,
+    // so a node input is skipped like it would be for jq().
+    let output = run("check(. != null)");
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "{\"a\":1}\nabc\n");
+    assert!(stderr(&output).contains("a.xml"), "{output:?}");
+}
+
+#[test]
+fn verbose_regexes_take_comments_including_across_lines() {
+    // The regex crate spells comments with the verbose flag; `(?#...)` is not
+    // regex syntax at all and is rejected as an ordinary query error.
+    ux().args(["-f", "text", "-O", "text", "-e", "re(r\"(?#c)a\")"])
+        .write_stdin("a\n")
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("unrecognized flag"));
+
+    ux().args([
+        "-f",
+        "text",
+        "-O",
+        "text",
+        "-e",
+        "re(r\"(?x) a   # the letter\")",
+    ])
+    .write_stdin("a\nb\n")
+    .assert()
+    .success()
+    .stdout("a\n");
+
+    // A stage argument may span lines, so a verbose regex can be laid out.
+    // (`|` inside the stage's string is regex syntax, not a stage separator.)
+    ux().args([
+        "-f",
+        "text",
+        "-O",
+        "text",
+        "-e",
+        "re(r\"(?x)\n  a      # the letter\n  | b    # or this one\n\")",
+    ])
+    .write_stdin("a\nb\nc\n")
+    .assert()
+    .success()
+    .stdout("a\nb\n");
 }
 
 #[test]

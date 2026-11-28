@@ -226,6 +226,29 @@ fn warnings_are_structured_when_error_format_is_json() {
 }
 
 #[test]
+fn zsh_fish_and_elvish_completion_scripts_are_generated() {
+    // bash and powershell are covered above; these three were never
+    // asserted, so a clap_complete upgrade could break them unnoticed.
+    for (shell, marker) in [
+        ("zsh", "#compdef ux"),
+        ("fish", "complete -c ux"),
+        ("elvish", "use builtin;"),
+    ] {
+        let output = ux()
+            .args(["--completions", shell])
+            .assert()
+            .success()
+            .get_output()
+            .clone();
+        let script = text(&output.stdout);
+        assert!(script.contains(marker), "{shell}: {script}");
+        // Every flag reaches the script, including the newest one.
+        assert!(script.contains("require-match"), "{shell}: {script}");
+        assert!(output.stderr.is_empty(), "{shell}");
+    }
+}
+
+#[test]
 fn list_outputs_a_stable_inventory_without_a_pipeline() {
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("b.json"), "not json at all").unwrap();

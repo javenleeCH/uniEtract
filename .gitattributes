@@ -14,6 +14,9 @@
 *.gif binary
 *.pdf binary
 
+# Byte-exact expected output: git must not touch a single byte.
+tests/snapshots/** -text
+
 # sample/ byte-sensitive fixtures: CRLF, BOM, UTF-16, GB18030 and binary
 # payloads must survive checkout byte-for-byte, or their CLI tests are void.
 sample/edge/crlf.log binary

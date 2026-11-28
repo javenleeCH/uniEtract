@@ -1,0 +1,192 @@
+Compose jq, XPath and regex extraction stages into one record stream.
+
+Reads files, directories, globs or stdin and emits JSONL by default. Diagnostics go to stderr with stable exit codes; stdout carries data only.
+
+Usage: ux [OPTIONS] [PATH|GLOB|-]...
+
+Arguments:
+  [PATH|GLOB|-]...
+          Input files, directories, glob patterns, or - for stdin
+
+Options:
+  -e, --extract <PIPELINE>
+          Extraction pipeline, for example: jq(.items[]) | re(r"id=(\d+)") Omit it only with --list or --completions
+
+  -f, --format <FORMAT>
+          Input format
+          
+          [default: auto]
+          [possible values: auto, json, jsonl, yaml, toml, xml, html, text, csv, tsv]
+
+  -O, --output <OUTPUT>
+          Output mode
+          
+          [default: jsonl]
+          [possible values: jsonl, text, json]
+
+      --text-mode <TEXT_MODE>
+          Read text as lines or as one raw document
+          
+          [default: lines]
+          [possible values: lines, raw]
+
+      --ns <PREFIX=URI>
+          XPath prefix binding (PREFIX=URI); the URI is matched against document namespaces
+
+      --fuzzy <QUERY>
+          Fuzzy-filter discovered files by normalized relative path
+
+      --path-spec <SPEC>
+          Match files with a structured path spec, e.g. 'data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/{f:glob:*.txt}'
+
+      --path-regex <REGEX>
+          Post-filter discovered files by a regex over the normalized relative path (repeatable, all patterns must match). Unlike --path-spec this does not prune directories during traversal; combine with --fuzzy for rankingless path selection
+
+      --root <DIR>
+          Base directory for relative positional paths and for --path-spec. Both default to the current directory. --list and --with-source print paths that start with this anchor
+
+      --sort-by <CAPTURE[:num]>
+          Sort --path-spec inputs by a named capture before processing, overriding the default lexicographic path order. Value is `CAPTURE` (compare the capture as strings) or `CAPTURE:num` (compare numerically when both parse as integers, falling back to string). The capture must be one the spec produces. Requires --path-spec
+
+      --max-depth <N>
+          Maximum directory recursion depth (0 = direct children only)
+
+      --exclude <GLOB>
+          Additional exclusion glob, matched against normalized relative paths (repeatable)
+
+      --no-default-ignore
+          Do not apply the default directory ignore list
+
+      --skip-incompatible
+          Skip files whose source type cannot feed the first pipeline stage
+
+      --with-source
+          Wrap each output value with its source location
+
+      --strict
+          Stop at the first file error instead of processing remaining files
+
+      --encoding <ENCODING>
+          Source encoding
+          
+          [default: utf-8]
+          [possible values: utf-8, utf-16le, utf-16be, gbk, gb18030, auto]
+
+      --force-text
+          Treat every input as text, bypassing binary detection
+
+      --max-input-size <SIZE>
+          Maximum size for whole-document formats (0 = unlimited)
+          
+          [default: 256MiB]
+
+      --max-record-size <SIZE>
+          Maximum size of a single line, record or split fragment (0 = unlimited)
+          
+          [default: 8MiB]
+
+      --max-results <N>
+          Stop with an error when a further result would be produced (0 = unlimited)
+          
+          [default: 0]
+
+      --require-match
+          Exit 1 (code no_match) when the run produces no results at all: no input file matches, or nothing matched the pipeline. Lets a pipeline notice an upstream that wrote nothing, which otherwise looks like a normal zero match
+
+      --line-buffered
+          Flush stdout after every result (for pipelines needing output before EOF)
+
+      --compact
+          Disable pretty printing for -O json
+
+      --error-format <FORMAT>
+          Emit diagnostics as newline-delimited JSON on stderr (for agents)
+          
+          [default: text]
+          [possible values: text, json]
+
+      --quiet
+          Suppress non-fatal warnings that do NOT change the result set; warnings about skipped/empty/missing inputs always print (result-affecting)
+          
+          [alias: --silent]
+
+      --list
+          List discovered inputs as JSONL on stdout and exit without extracting
+          
+          [alias: --dry-run]
+
+      --no-stdin
+          Reject stdin entirely (implicit or `-`); useful in CI/agent pipelines
+
+      --completions <SHELL>
+          Print a shell completion script to stdout and exit
+          
+          [possible values: bash, zsh, fish, powershell, elvish]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+STAGES
+  jq(FILTER)      JSON filter (jaq, a jq subset: only tested functions/axes)
+  xpath(EXPR)     XPath 1.0 over XML/HTML nodes
+  re(PATTERN)     Rust regex; captures become objects with 0/1/named keys
+  text()          string-value of any item
+  attr(NAME)      attribute value of an element or attribute node
+  split(PATTERN)  split text into fragments
+  slurp()         collect ALL inputs into one array (the only cross-record reduce;
+                  memory grows with record count; like jq -s)
+  captures()      path-spec captures object (opt-in; null without --path-spec)
+  check(FILTER)   assert each record satisfies FILTER; passes it through unchanged
+
+  Every stage is per-record map; only slurp() aggregates across records.
+  jaq is NOT full jq: group_by works after slurp(), but complex/reduce
+  expressions may be unsupported or memory-heavy — for large reduce jobs,
+  stream with -O jsonl and hand off to a real engine.
+
+INPUT / OUTPUT
+  Formats  auto|json|jsonl|yaml|toml|xml|html|text|csv|tsv
+  Output   -O jsonl (default) | text | json ; --with-source adds provenance
+  -f auto uses the extension; specify -f for JSONL/YAML/TOML/CSV without one.
+  -O json and slurp() buffer everything before writing the first byte.
+
+AGENT CONTRACT
+  stdout   data only; --list writes a JSONL inventory of the inputs instead
+  stderr   one diagnostic per line; --error-format json emits {code,message,exit_code}
+  --quiet  suppresses non-result-affecting warnings, never errors
+  codes    0 success (including zero matches), 1 runtime, 2 usage/compile
+  empty    rc=0 with no output can mean an upstream wrote nothing; add
+  --require-match to make an empty result exit 1 (code no_match)
+  stdin    no paths reads stdin; an interactive stdin is rejected unless - is given
+  --completions bash|zsh|fish|powershell|elvish prints a completion script
+
+PATH SPEC
+  Segments are /-separated; placeholders must be {name:re:...} or {name:glob:...}.
+  Since 0.3.1, time:/lit:/shorthand forms, unknown kinds and calendar
+  validation are gone: they fail with Usage(2) before any directory is opened.
+  Express validity in the re: fragment. Captures are read-only string metadata
+  in --list and --with-source; they never feed the pipeline unless you call
+  captures() to inject them explicitly (0.4.0 opt-in).
+  A directory-ending spec does not append **; spell out the file segment.
+  Anchored at the current directory unless --root is given; conflicts with
+  positional paths.
+  glob rejects [...] character classes; re: rejects top-level | and unbalanced
+  parentheses. --max-depth is ignored here (segment count defines depth).
+
+ROADMAP
+  0.4.0 ships --path-regex/--root alongside --path-spec and an opt-in
+  captures() stage. slurp() and -O json stay. Extraction hints are not
+  planned. The library surface stays internal: no stable public API is promised.
+  Input-side BrokenPipe is a runtime(1) error with a diagnostic; only the
+  output side (e.g. `| head`) exits 0 as a normal termination. An upstream
+  that exits early only closes stdin: that is EOF, so the complete records
+  already read are processed and the exit code is 0.
+
+EXAMPLES
+  ux -e 'jq(.items[].msg)' data.json
+  ux -f html -e 'xpath("//a") | attr("href")' page.html
+  ux -f jsonl -O text -e 'slurp() | jq(length)' a.jsonl b.jsonl
+  ux --list .
+  ux --error-format json -e 'jq(.id)' data.json

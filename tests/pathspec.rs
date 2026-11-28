@@ -136,6 +136,10 @@ fn bad_specs_fail_before_any_file_is_opened() {
         ),
         ("data//{f:glob:*.txt}", "empty segment"),
         (r"data/{a:re:\d+}/{a:re:\d+}.txt", "duplicate capture name"),
+        // `(?#...)` is not Rust regex syntax, so there is no comment form for
+        // the spec to rescue; both ways of writing it are plain Usage(2).
+        (r"data/{x:re:(?#c)a}/{f:glob:*.txt}", "unrecognized flag"),
+        (r"data/{x:re:a(?# ) )b}/{f:glob:*.txt}", "unbalanced `)`"),
     ] {
         ux().current_dir(dir.path())
             .args(["--path-spec", spec, "-e", "text()"])

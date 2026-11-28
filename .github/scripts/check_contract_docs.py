@@ -44,6 +44,7 @@ REQUIRED = DOCS + [
     "tests/agent.rs",
     "tests/cli.rs",
     "tests/jq_compat.rs",
+    "tests/snapshot.rs",
 ]
 
 # Only authoritative docs and the fixture generator may not contain the old

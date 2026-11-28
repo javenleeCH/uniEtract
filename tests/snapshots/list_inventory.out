@@ -1,0 +1,4 @@
+{"format":"text","path":"data/a.txt","type":"file"}
+{"format":"json","path":"data/b.json","type":"file"}
+{"path":"data/noext","type":"file"}
+{"format":"text","path":"logs/a.log","type":"file"}

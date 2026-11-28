@@ -257,6 +257,13 @@ python .github/scripts/check_test_count.py --write     # 刷新 docs/cli-design.
 python .github/scripts/check_skill_zip.py --write      # 重建 dist/ux-extract.zip
 ```
 
+输出文本或格式发生有意变化时，`tests/snapshot.rs` 的逐字节快照会失败。先确认变化确实是想要的，再重新生成，并像审代码一样审一遍 diff：
+
+```powershell
+$env:UX_BLESS='1'; cargo test --test snapshot; Remove-Item Env:\UX_BLESS   # PowerShell
+UX_BLESS=1 cargo test --test snapshot                                        # bash
+```
+
 ## 发布流程
 
 版本由 tag 驱动的 GitHub Actions（`.github/workflows/release.yml`）发布，不需要本地上传二进制：

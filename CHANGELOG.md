@@ -12,6 +12,11 @@
   - `check_test_count.py` 不再写死总数：让 cargo 报出全部测试可执行文件，逐个 `--list` 取数量，与 `docs/cli-design.md` 的测试表逐行对账；`--write` 刷新表格，`--selftest` 离线自检解析逻辑并接入 CI。
   - `check_skill_zip.py --write` 从源码确定性地重建 `dist/ux-extract.zip`（固定排序与时间戳），同样的源码重复打包得到逐字节相同的文件；`INSTALL.md` 里给维护者的打包命令换成这一条。
   - 新增 `.github/workflows/fuzz.yml`，用 libFuzzer 冒烟运行两个 fuzz target（此前只校验清单能解析，从未执行）；`src/pathspec.rs` 新增 5000 条生成式 spec 的随机测试，任何拒绝都是退出 2 且不 panic。
+  - 新增 `tests/snapshot.rs`：把 stdout 和 stderr 同 `tests/snapshots/` 下提交的文件逐字节比较（`-O json` 的排版与键序、`--with-source`、raw 与 `split()`、`--list` 清单、结构化 warning、格式提示、`--require-match`、长帮助），让「多次调用字节级稳定」有物证；有意改动输出后用 `UX_BLESS=1` 重新生成并审阅 diff。
+
+### 测试
+
+- 补上评审指出的测试缺口：`--path-regex` 多个模式同时生效；zsh、fish、elvish 补全脚本；尺寸上限的边界（恰好等于上限通过，少一字节失败，覆盖全部整文档与逐行格式）；CSV/TSV 记录大小的口径（按字段内容字节计，不含分隔符）与空表头、重复表头；重复 `--ns` 时后一个绑定生效；`--fuzzy` 与 `--exclude` 组合及 `--list` 与实际处理一致；`--skip-incompatible` 接不同输入类型的首阶段（`check()` 不接受节点输入）；`-O json` 加 `slurp()` 的嵌套形状改为解析后断言；正则注释（`(?#...)` 不是 regex 语法，会被拒绝；注释用 `(?x)`，可跨行）。
 
 ### 文档
 

@@ -136,17 +136,18 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 ## 7. 测试与门禁
 
-Rust 测试共 **193 项**：
+Rust 测试共 **212 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
 | `src/*` 内嵌单测 | 96 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
-| `tests/agent.rs` | 26 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format |
-| `tests/cli.rs` | 43 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示 |
+| `tests/agent.rs` | 27 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format、`--require-match`、warning 的 `path` |
+| `tests/cli.rs` | 51 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示、`--require-match`、尺寸上限边界、CSV/TSV 表头、重复 `--ns`、过滤组合、`--skip-incompatible`、多行正则 |
 | `tests/jq_compat.rs` | 3 | jq 兼容性夹具 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |
 | `tests/pathspec.rs` | 11 | `--path-spec` CLI 端到端、`captures()` 注入、`--sort-by`、`--root` 锚定 |
 | `tests/pathspec_scenario.rs` | 8 | NativeHeap 12 夹具的 8 项场景断言 |
+| `tests/snapshot.rs` | 10 | 逐字节快照：stdout 与 stderr 同 `tests/snapshots/` 下提交的文件比较（`-O json` 排版与键序、`--with-source`、raw 与 `split()`、`--list`、结构化 warning、格式提示、`--require-match`、长帮助）；`UX_BLESS=1` 重新生成 |
 
 工程门禁：
 
