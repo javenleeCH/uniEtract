@@ -28,7 +28,7 @@ impl<'a> Reporter<'a> {
         if self.quiet {
             return;
         }
-        self.emit_warning(message, false);
+        self.emit_warning(message, None, false);
     }
 
     /// Non-fatal diagnostics that change the result set (skipped files, skipped
@@ -37,10 +37,34 @@ impl<'a> Reporter<'a> {
     /// processing fewer inputs than it asked for. In `--error-format json` they
     /// carry `"category": "result_set"` so consumers can distinguish them.
     pub fn warn_result_affecting(&mut self, message: &str) {
-        self.emit_warning(message, true);
+        self.emit_warning(message, None, true);
     }
 
-    fn emit_warning(&mut self, message: &str, result_affecting: bool) {
+    /// A diagnostic about one input: `path` is that file, or `None` for stdin.
+    /// In `--error-format json` the diagnostic carries `path` (forward slashes,
+    /// `null` for stdin), so a consumer does not have to parse it out of the
+    /// message text. `result_affecting` selects the same rule as
+    /// `warn_result_affecting`.
+    pub fn warn_for(
+        &mut self,
+        path: Option<&std::path::Path>,
+        message: &str,
+        result_affecting: bool,
+    ) {
+        if !result_affecting && self.quiet {
+            return;
+        }
+        self.emit_warning(message, Some(path), result_affecting);
+    }
+
+    /// `path: None` means the diagnostic is not about a particular input (no
+    /// `path` key); `Some(None)` means it is about stdin (`"path": null`).
+    fn emit_warning(
+        &mut self,
+        message: &str,
+        path: Option<Option<&std::path::Path>>,
+        result_affecting: bool,
+    ) {
         match self.format {
             ErrorFormat::Text => {
                 let _ = writeln!(self.stderr, "ux: warning: {message}");
@@ -50,6 +74,13 @@ impl<'a> Reporter<'a> {
                 object.insert("code".to_owned(), JsonValue::String("warning".to_owned()));
                 object.insert("message".to_owned(), JsonValue::String(message.to_owned()));
                 object.insert("exit_code".to_owned(), JsonValue::Number(0.into()));
+                if let Some(path) = path {
+                    object.insert(
+                        "path".to_owned(),
+                        path.map(|path| JsonValue::String(crate::model::slash_normalize(path)))
+                            .unwrap_or(JsonValue::Null),
+                    );
+                }
                 if result_affecting {
                     object.insert(
                         "category".to_owned(),
@@ -100,6 +131,39 @@ mod tests {
             }
         }
         String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn warnings_about_one_input_carry_its_path_in_json() {
+        let collect = |quiet: bool| -> Vec<JsonValue> {
+            let mut bytes = Vec::new();
+            {
+                let mut reporter = Reporter::new(&mut bytes, ErrorFormat::Json, quiet);
+                reporter.warn_for(Some(std::path::Path::new(r"data\a.txt")), "file", true);
+                reporter.warn_for(None, "stdin", false);
+                reporter.warn_for(Some(std::path::Path::new(r"data\b.txt")), "quieted", false);
+                reporter.warn("not about an input");
+            }
+            String::from_utf8(bytes)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect()
+        };
+
+        let lines = collect(false);
+        assert_eq!(lines[0]["path"], "data/a.txt");
+        assert_eq!(lines[0]["category"], "result_set");
+        assert_eq!(lines[1]["path"], JsonValue::Null);
+        assert!(lines[1].get("category").is_none());
+        assert_eq!(lines[2]["path"], "data/b.txt");
+        assert!(lines[3].get("path").is_none(), "{:?}", lines[3]);
+
+        // --quiet drops every informational one; the result-affecting
+        // warning about the file is the only line left.
+        let lines = collect(true);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0]["path"], "data/a.txt");
     }
 
     #[test]

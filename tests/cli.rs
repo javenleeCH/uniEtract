@@ -592,6 +592,56 @@ fn upstream_cut_off_inside_a_record_is_reported() {
 }
 
 #[test]
+fn slurp_with_source_warns_that_only_the_first_source_is_kept() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.jsonl"), "{\"n\":1}\n").unwrap();
+    fs::write(dir.path().join("b.jsonl"), "{\"n\":2}\n").unwrap();
+
+    let plain = ux()
+        .args(["-f", "jsonl", "--with-source", "-e", "slurp()"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(plain.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&plain.stderr).into_owned();
+    assert!(stderr.contains("slurp() with --with-source"), "{stderr}");
+
+    // The warning is informational: --quiet drops it and leaves the data alone.
+    let quiet = ux()
+        .args(["-f", "jsonl", "--with-source", "-e", "slurp()", "--quiet"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(quiet.status.code(), Some(0));
+    assert!(
+        quiet.stderr.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&quiet.stderr)
+    );
+    assert_eq!(quiet.stdout, plain.stdout);
+
+    // Neither --with-source alone nor slurp() alone triggers it.
+    let with_source_only = ux()
+        .args(["-f", "jsonl", "--with-source", "-e", "jq(.n)"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let slurp_only = ux()
+        .args(["-f", "jsonl", "-e", "slurp()"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    for output in [with_source_only, slurp_only] {
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(
+            output.stderr.is_empty(),
+            "{:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
 fn require_match_fails_when_the_upstream_wrote_nothing() {
     // The motivating case for the flag: over stdin, an upstream that exits
     // before writing anything is indistinguishable from a genuine zero match.

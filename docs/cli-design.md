@@ -58,7 +58,7 @@
 | `lib.rs` | `run()` / `run_inner()` 编排、`catch_unwind` 兜底、`--list` 短路、诊断收口 |
 | `cli.rs` | `Cli` 参数定义、`ValueEnum`、`validate()`、长帮助文本 |
 | `error.rs` | `AppError` / `ErrorCode` / `diagnostic()` 结构化字段 |
-| `diagnostic.rs` | `Reporter`：stderr 单行诊断、文本/JSON 双格式、`--quiet` 只压非结果影响 warning |
+| `diagnostic.rs` | `Reporter`：stderr 单行诊断、文本/JSON 双格式、`--quiet` 只压非结果影响 warning；与输入有关的 warning 在 JSON 里带 `path` |
 | `dsl.rs` + `dsl.pest` | 管道解析：grammar 管结构，Rust 侧管阶段名与字面量 |
 | `stage/{jq,xpath,regex,mod}.rs` | 9 阶段的具体实现 |
 | `engine.rs` | `Pipeline` / `Relay`：阶段间统一数据模型传递 |
@@ -136,13 +136,13 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 ## 7. 测试与门禁
 
-Rust 测试共 **190 项**：
+Rust 测试共 **193 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
-| `src/*` 内嵌单测 | 95 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
-| `tests/agent.rs` | 25 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format |
-| `tests/cli.rs` | 42 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示 |
+| `src/*` 内嵌单测 | 96 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
+| `tests/agent.rs` | 26 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format |
+| `tests/cli.rs` | 43 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示 |
 | `tests/jq_compat.rs` | 3 | jq 兼容性夹具 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |
 | `tests/pathspec.rs` | 11 | `--path-spec` CLI 端到端、`captures()` 注入、`--sort-by`、`--root` 锚定 |

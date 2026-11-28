@@ -57,11 +57,19 @@ impl<'reader> InputSource<'reader> {
         // zero-match file are indistinguishable). Empty stdin stays silent:
         // a closed pipe is normal, a lost file is not.
         if prefix.is_empty() && path.is_some() {
-            reporter.warn_result_affecting(&format!("`{label}`: empty file (no records)"));
+            reporter.warn_for(
+                path.as_ref().map(|path| path.as_path()),
+                &format!("`{label}`: empty file (no records)"),
+                true,
+            );
         }
         let (encoding, bom_length, assumed) = resolve_encoding(&prefix, cli.encoding, &label)?;
         if let Some(name) = assumed {
-            reporter.warn(&format!("`{label}`: assumed {name}"));
+            reporter.warn_for(
+                path.as_ref().map(|path| path.as_path()),
+                &format!("`{label}`: assumed {name}"),
+                false,
+            );
         }
 
         if !cli.force_text && looks_binary(&prefix, encoding) {

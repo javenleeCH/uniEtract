@@ -365,10 +365,14 @@ fn warn_io(
     error: &std::io::Error,
     reporter: &mut Reporter<'_>,
 ) {
-    reporter.warn_result_affecting(&format!(
-        "kind={kind} path={}: {error}",
-        crate::model::slash_normalize(path)
-    ));
+    reporter.warn_for(
+        Some(path),
+        &format!(
+            "kind={kind} path={}: {error}",
+            crate::model::slash_normalize(path)
+        ),
+        true,
+    );
 }
 
 /// Segment-level traversal: an unmatched directory is never entered (§5.1).

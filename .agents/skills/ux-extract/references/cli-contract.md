@@ -63,7 +63,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 - `-f auto` 依赖扩展名；无扩展名的 JSONL 会被误判为 JSON，必须显式 `-f jsonl`。YAML/TOML/CSV/TSV 也建议显式指定。
 - BOM 会被剥离；`auto` 回退 GB18030 时 stderr 有 `assumed GB18030` warning。转码前原始字节受 `--max-input-size` 约束，解码后不再二次套用。
 - 输出换行恒为 LF。`-O jsonl` 每行紧凑 JSON；`-O json` 聚合成数组（默认缩进 2）；`-O text` 原样文本。
-- `-O json` 与 `slurp()` 会在写第一个字节前缓存全部结果；`--with-source` 叠加 `slurp()` 只保留第一条来源。
+- `-O json` 与 `slurp()` 会在写第一个字节前缓存全部结果；`--with-source` 叠加 `slurp()` 只保留第一条来源，同用时有一条 warning 提醒。
 - 文件按归一化相对路径字典序串行处理；`--list` 顺序与实际处理顺序一致，多次调用字节级稳定。
 
 ## 诊断与退出码
@@ -75,7 +75,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 {"code":"eval","message":"...","exit_code":1,"stage":"jq","path":"a.json","line":7,"record":3}
 ```
 
-`code` / `message` / `exit_code` 恒存在；`eval` 追加 `stage` / `path` / `line` / `record`，缺失的 `path` / `line` 显式为 `null` 而非缺键。字段只追加不重命名。文本模式保持 `ux: ...` 单行。
+`code` / `message` / `exit_code` 恒存在；`eval` 追加 `stage` / `path` / `line` / `record`，缺失的 `path` / `line` 显式为 `null` 而非缺键。与某个输入有关的 `warning`（空文件、编码回退、二进制跳过、格式不兼容、遍历失败）带 `path`（正斜杠；stdin 为 `null`），不必从 `message` 里解析路径。字段只追加不重命名。文本模式保持 `ux: ...` 单行。
 
 | `code` | 含义 | 退出码 |
 |---|---|---|

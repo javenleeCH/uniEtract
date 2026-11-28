@@ -95,6 +95,12 @@ impl Pipeline {
         })
     }
 
+    /// True when the pipeline contains `slurp()`, i.e. records are aggregated
+    /// across inputs before anything is emitted.
+    pub fn aggregates(&self) -> bool {
+        self.boundary.is_some()
+    }
+
     fn execute_range<'doc>(
         &self,
         from: usize,

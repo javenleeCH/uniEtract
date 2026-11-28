@@ -4,6 +4,8 @@
 
 ### 新增
 
+- **新增（警告带结构化路径）**：与某个输入有关的 warning（`empty file`、`assumed GB18030`、`binary input skipped`、`incompatible`、发现遍历失败）在 `--error-format json` 下带 `path` 字段（正斜杠；stdin 为 `null`），与 `eval` 诊断的 `path` 口径一致，Agent 不必再从 `message` 文本里解析路径。文本模式不变。
+- **新增（`slurp()` 与 `--with-source` 同用时告警）**：聚合数组只能携带首条记录的来源，此前只写在「已知限制」里；现在两者同用时输出一条 warning（`--quiet` 可压），数据不变。
 - **新增（`--require-match`）**：没有任何结果时退出 1，诊断码 `no_match`，不区分原因——没有命中任何文件、stdin 读到 EOF 时一条记录都没有、或流水线没有产出；`--list` 的清单为空同样退出 1。动机：上游命令提前退出只是关闭管道，`ux` 读到的是 EOF 而不是错误，所以 stdin 下的空结果和真零匹配无法区分；这个开关让调用方把「空」直接定义为失败。
 - **新增（格式误判提示）**：整文档 JSON 解析失败、而输入里其实是多个 JSON 值时，报错末尾提示 `-f jsonl`；JSONL 某一行在结尾处被截断时（典型原因是把一个多行 JSON 文档按 JSONL 读）提示 `-f json`。普通的语法错误不加提示。
 - **新增（工程）**：

@@ -158,6 +158,13 @@ fn run_inner(
     if cli.compact && cli.output != OutputMode::Json {
         reporter.warn("--compact only affects -O json; ignoring");
     }
+    if cli.with_source && pipeline.aggregates() {
+        // An aggregate has one source object for many records; say up front
+        // that it cannot describe every record that went into it.
+        reporter.warn(
+            "slurp() with --with-source: the aggregated array carries the source of its first record only",
+        );
+    }
     let mut seen_namespaces = HashSet::new();
     for (prefix, _) in &cli.namespaces {
         if !seen_namespaces.insert(prefix.as_str()) {
@@ -216,10 +223,17 @@ fn run_inner(
             opened_files += 1;
         }
 
+        // The path moves into `InputSource::open`; keep a handle for a skip
+        // warning, which must name the input it is about.
+        let skipped_path = path.clone();
         let mut source = match InputSource::open(reader, path, captures, cli, reporter) {
             Ok(Opened::Ready(source)) => source,
             Ok(Opened::Skipped(warning)) => {
-                reporter.warn_result_affecting(&warning);
+                reporter.warn_for(
+                    skipped_path.as_ref().map(|path| path.as_path()),
+                    &warning,
+                    true,
+                );
                 continue;
             }
             Err(error) => {
@@ -236,12 +250,16 @@ fn run_inner(
         };
 
         if cli.skip_incompatible && !pipeline.accepts_source(source.format) {
-            reporter.warn_result_affecting(&format!(
-                "skipping {}: source type is incompatible with the first pipeline stage",
-                source.path.as_ref().map_or("<stdin>".to_owned(), |path| {
-                    crate::model::slash_normalize(path)
-                })
-            ));
+            reporter.warn_for(
+                source.path.as_ref().map(|path| path.as_path()),
+                &format!(
+                    "skipping {}: source type is incompatible with the first pipeline stage",
+                    source.path.as_ref().map_or("<stdin>".to_owned(), |path| {
+                        crate::model::slash_normalize(path)
+                    })
+                ),
+                true,
+            );
             continue;
         }
 
@@ -306,23 +324,25 @@ fn run_inner(
     // produced zero results with no error, say so; with --require-match the
     // caller asked for that to be a failure instead.
     if !had_errors && output.emitted() == 0 {
-        let source = if opened_files == 0 && read_stdin {
-            "stdin".to_owned()
-        } else {
-            format!(
-                "{} file{} opened",
-                opened_files,
-                if opened_files == 1 { "" } else { "s" }
-            )
-        };
+        let files = format!(
+            "{} file{}",
+            opened_files,
+            if opened_files == 1 { "" } else { "s" }
+        );
         if cli.require_match {
+            // Say where the (missing) records should have come from.
+            let source = if opened_files == 0 && read_stdin {
+                "stdin".to_owned()
+            } else {
+                format!("{files} opened")
+            };
             return reporter.error(&AppError::NoMatch(format!(
                 "--require-match: no results ({source})"
             )));
         }
         if opened_files > 0 {
             // Result-affecting, so it survives --quiet.
-            reporter.warn_result_affecting(&format!("processed {source}, 0 results"));
+            reporter.warn_result_affecting(&format!("processed {files}, 0 results"));
         }
     }
     u8::from(had_errors)

@@ -169,7 +169,7 @@ CLI 会被脚本、CI 与 LLM 生成的命令直接调用。下列行为是**跨
 {"code":"warning","exit_code":0,"message":"no input files matched"}
 ```
 
-`code` 取值：`query` / `usage` / `eval` / `runtime` / `limit_exceeded` / `no_match` / `io` / `warning`。前七类对应失败，`warning` 不表示失败；`eval` 额外提供 `stage` / `path` / `line` / `record`。字段只会追加，不会重命名。文本模式保持历史的 `ux: ...` 单行格式，脚本可按需切换。
+`code` 取值：`query` / `usage` / `eval` / `runtime` / `limit_exceeded` / `no_match` / `io` / `warning`。前七类对应失败，`warning` 不表示失败；`eval` 额外提供 `stage` / `path` / `line` / `record`。与某个输入有关的 `warning`（空文件、编码回退、二进制跳过、格式不兼容、遍历失败）带 `path`（正斜杠；stdin 为 `null`），不需要从 `message` 里解析路径。字段只会追加，不会重命名。文本模式保持历史的 `ux: ...` 单行格式，脚本可按需切换。
 
 推荐的 Agent 调用姿势：
 
@@ -276,7 +276,7 @@ git push origin v0.4.1                            # 推送 v* tag 触发 Release
 - `regex` crate 无回溯引用、无 lookaround。
 - CSV 字段一律字符串，数值比较前先 `jq(.n |= tonumber)`。
 - XPath 1.0 不承诺完整兼容；只保证实测过的函数与轴。
-- `slurp` 的 `--with-source` 只保留第一条来源。
+- `slurp` 的 `--with-source` 只保留第一条来源；两者同用时 `ux` 会输出一条 warning 提醒这一点。
 - `-f auto` 会把无扩展名的 JSONL 误判为 JSON，需显式 `-f jsonl`；报错末尾会给出这个提示。反过来把一个多行 JSON 文档按 JSONL 读，报错会提示 `-f json`。
 - `--skip-incompatible` 只判断首阶段与源文件类型；阶段链中段的类型不匹配仍是错误。
 - HTML 容错树会插入隐式 `<tbody>` 并折叠标签/属性名为小写，表达式需按实际 DOM 写。

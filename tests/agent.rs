@@ -536,10 +536,11 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
         .get_output()
         .clone();
     assert!(output.stdout.is_empty());
-    assert!(
-        text(&output.stderr).contains("0 results"),
-        "{:?}",
-        text(&output.stderr)
+    // The summary text is documented; pin it exactly so a rewording cannot
+    // slip through a "contains" check.
+    assert_eq!(
+        text(&output.stderr),
+        "ux: warning: processed 1 file, 0 results\n"
     );
 
     // The summary is result-affecting, so it survives --quiet (still exit 0).
@@ -564,11 +565,27 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
     let diagnostics = json_lines(&quiet.stderr);
     assert_eq!(diagnostics.len(), 1, "{:?}", text(&quiet.stderr));
     assert_eq!(diagnostics[0]["category"], "result_set");
-    assert!(
-        diagnostics[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("0 results")
+    assert_eq!(diagnostics[0]["message"], "processed 1 file, 0 results");
+
+    // More than one file: plural, same shape.
+    fs::write(dir.path().join("b.txt"), "def\n").unwrap();
+    let output = ux()
+        .args([
+            "-f",
+            "text",
+            "-O",
+            "text",
+            "-e",
+            r#"re(r"ZZZ")"#,
+            dir.path().to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(
+        text(&output.stderr),
+        "ux: warning: processed 2 files, 0 results\n"
     );
 }
 
@@ -690,6 +707,83 @@ fn require_match_covers_empty_inventories() {
         .assert()
         .success()
         .stdout(predicates::str::contains("a.txt"));
+}
+
+#[test]
+fn input_warnings_carry_a_structured_path() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("empty.txt"), "").unwrap();
+
+    // A file: forward slashes, so it joins --list and source.path.
+    let output = ux()
+        .args([
+            "-f",
+            "text",
+            "-O",
+            "text",
+            "-e",
+            "text()",
+            "--error-format",
+            "json",
+            dir.path().to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let diagnostics = json_lines(&output.stderr);
+    let empty = diagnostics
+        .iter()
+        .find(|line| line["message"].as_str().unwrap().contains("empty file"))
+        .unwrap();
+    let path = empty["path"].as_str().unwrap();
+    assert!(
+        path.ends_with("empty.txt") && !path.contains('\\'),
+        "{path}"
+    );
+
+    // stdin: an explicit null rather than a missing key.
+    let mut command = ux();
+    command.args([
+        "-f",
+        "text",
+        "--text-mode",
+        "raw",
+        "--encoding",
+        "auto",
+        "--error-format",
+        "json",
+        "-e",
+        "text()",
+    ]);
+    command.write_stdin(vec![0xD6, 0xD0, 0xCE, 0xC4]);
+    let output = command.assert().success().get_output().clone();
+    let diagnostics = json_lines(&output.stderr);
+    let assumed = diagnostics
+        .iter()
+        .find(|line| {
+            line["message"]
+                .as_str()
+                .unwrap()
+                .contains("assumed GB18030")
+        })
+        .unwrap();
+    assert_eq!(assumed["path"], JsonValue::Null);
+
+    // A warning that is not about one input has no path key at all.
+    let pattern = format!("{}/*.none", dir.path().to_str().unwrap());
+    let output = ux()
+        .args(["-e", "text()", "--error-format", "json", &pattern])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let diagnostics = json_lines(&output.stderr);
+    assert!(!diagnostics.is_empty());
+    assert!(
+        diagnostics.iter().all(|line| line.get("path").is_none()),
+        "{diagnostics:?}"
+    );
 }
 
 #[test]

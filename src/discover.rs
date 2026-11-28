@@ -226,7 +226,7 @@ fn walk_directory(
                 if cli.strict {
                     return Err(AppError::Runtime(message));
                 }
-                reporter.warn_result_affecting(&message);
+                reporter.warn_for(error.path(), &message, true);
             }
         }
     }
