@@ -29,7 +29,7 @@ python <skill-directory>/scripts/ux_feedback.py report `
   --kind bug `
   --title 're() named group returns only the first match on a log file' `
   --summary '在 multi.log 上命名捕获组只产出 1 条，rc=0 且 stderr 为空' `
-  --command 'ux --error-format json -f text -O text -e "re(r"user=(?<id>\d+)")" multi.log' `
+  --command 'ux --error-format json --input-format text --output-format text -e "re(r"user=(?<id>\d+)")" multi.log' `
   --expected '每个匹配行一条记录（3 条）' `
   --actual '只输出 1 条，无诊断' `
   --include-output captured-stderr.txt `
@@ -67,7 +67,7 @@ gh issue create --repo javenleeCH/uniEtract --label agent-report `
 
 ### 写清楚这四件事
 
-1. **命令**：完整、可粘贴，含 `-e` 原文与关键参数（`-f`、`--path-spec`、`--error-format json`）。
+1. **命令**：完整、可粘贴，含 `-e` 原文与关键参数（`--input-format`、`--path-spec`、`--error-format json`）。
 2. **期望**：依据契约文档的哪一句、哪条退出码。
 3. **实际**：`rc`、stdout/stderr 原文（截断到能复现的部分）。
 4. **数据形态**：几百字节的最小样例，说明结构即可——**不要**粘贴真实业务数据。

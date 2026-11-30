@@ -28,7 +28,7 @@ labels: ['agent-report']
 ## 复现
 
 ```powershell
-# 完整命令：保留 -e 原文与本轮相关参数（-f / --path-spec / --error-format json）
+# 完整命令：保留 -e 原文与本轮相关参数（--input-format / --path-spec / --error-format json）
 ```
 
 最小输入样例（结构即可，勿用真实数据）：

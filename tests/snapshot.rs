@@ -91,14 +91,14 @@ snapshot! {
     json_output_is_pretty_and_keys_are_sorted => Case {
         name: "json_output_is_pretty_and_keys_are_sorted",
         files: &[],
-        args: &["-f", "jsonl", "-O", "json", "-e", "jq(.)"],
+        args: &["--input-format", "jsonl", "--output-format", "json", "-e", "jq(.)"],
         stdin: "{\"b\":1,\"a\":[1,2]}\n{\"z\":null,\"a\":3}\n",
         code: 0,
     },
     with_source_reports_line_and_record => Case {
         name: "with_source_reports_line_and_record",
         files: &[],
-        args: &["-f", "jsonl", "--with-source", "-e", "jq(.n)"],
+        args: &["--input-format", "jsonl", "--with-source", "-e", "jq(.n)"],
         // A blank line is not a record, so line 3 is record 2.
         stdin: "{\"n\":1}\n\n{\"n\":2}\n",
         code: 0,
@@ -106,14 +106,14 @@ snapshot! {
     text_lines_keep_empty_lines_and_strip_crlf => Case {
         name: "text_lines_keep_empty_lines_and_strip_crlf",
         files: &[],
-        args: &["-f", "text", "--with-source", "-e", "text()"],
+        args: &["--input-format", "text", "--with-source", "-e", "tostring()"],
         stdin: "a\r\n\nb\n",
         code: 0,
     },
     text_raw_is_one_record_and_split_inherits_it => Case {
         name: "text_raw_is_one_record_and_split_inherits_it",
         files: &[],
-        args: &["-f", "text", "--text-mode", "raw", "--with-source", "-e", "split(r\"\\n\")"],
+        args: &["--input-format", "text", "--text-mode", "raw", "--with-source", "-e", "split(r\"\\n\")"],
         stdin: "a\nb\nc",
         code: 0,
     },
@@ -133,28 +133,67 @@ snapshot! {
     warnings_for_skipped_and_empty_inputs => Case {
         name: "warnings_for_skipped_and_empty_inputs",
         files: &[("empty.txt", ""), ("bin.dat", "a\0b")],
-        args: &["-f", "text", "-O", "text", "-e", "text()", "--error-format", "json", "."],
+        args: &["--input-format", "text", "--output-format", "text", "-e", "tostring()", "--error-format", "json", "."],
         stdin: "",
         code: 0,
     },
     format_mixup_suggests_jsonl => Case {
         name: "format_mixup_suggests_jsonl",
         files: &[],
-        args: &["-f", "auto", "-O", "text", "-e", "jq(.n)"],
+        args: &["--input-format", "auto", "--output-format", "text", "-e", "jq(.n)"],
         stdin: "{\"n\":1}\n{\"n\":2}\n",
         code: 1,
     },
     format_mixup_suggests_json => Case {
         name: "format_mixup_suggests_json",
         files: &[],
-        args: &["-f", "jsonl", "-O", "text", "-e", "jq(.n)"],
+        args: &["--input-format", "jsonl", "--output-format", "text", "-e", "jq(.n)"],
         stdin: "{\n  \"n\": 1\n}\n",
         code: 1,
     },
     require_match_reports_no_match => Case {
         name: "require_match_reports_no_match",
         files: &[],
-        args: &["-f", "jsonl", "-O", "json", "-e", "jq(.)", "--require-match", "--error-format", "json"],
+        args: &["--input-format", "jsonl", "--output-format", "json", "-e", "jq(.)", "--require-match", "--error-format", "json"],
+        stdin: "",
+        code: 1,
+    },
+    csv_table => Case {
+        name: "csv_table",
+        files: &[],
+        args: &["--input-format", "jsonl", "--output-format", "csv", "-e", "jq(.)"],
+        // Header from the first record (lexicographic); quoting only where a
+        // comma, a quote or a line break makes it necessary; null is empty.
+        stdin: "{\"b\":\"with, comma and \\\"quote\\\"\",\"a\":1}\n{\"b\":\"line\\nbreak\",\"a\":\"x\"}\n{\"a\":\"plain\"}\n",
+        code: 0,
+    },
+    tsv_fixed_columns => Case {
+        name: "tsv_fixed_columns",
+        files: &[],
+        args: &["--input-format", "jsonl", "--output-format", "tsv", "--csv-columns", "b,a", "-e", "jq(.)"],
+        stdin: "{\"a\":\"x,y\",\"b\":\"tab\\there\",\"c\":3}\n",
+        code: 0,
+    },
+    csv_extra_key_stops_the_run => Case {
+        name: "csv_extra_key_stops_the_run",
+        files: &[
+            ("events.jsonl", "{\"n\":1}\n{\"n\":2,\"extra\":true}\n"),
+            ("later.jsonl", "{\"n\":3}\n"),
+        ],
+        // The row before the offending record stays, later.jsonl is never
+        // read, and the diagnostic points at the exact record.
+        args: &[
+            "--input-format",
+            "jsonl",
+            "--output-format",
+            "csv",
+            "--error-format",
+            "json",
+            "-e",
+            "jq(.)",
+            "events.jsonl",
+            "later.jsonl",
+        ],
         stdin: "",
         code: 1,
     },

@@ -18,6 +18,18 @@ pub enum AppError {
         message: String,
     },
 
+    /// A record cannot be written in the requested output format (a table
+    /// row that is not an object, or has a key outside the header). Reported
+    /// like an `Eval` diagnostic (`code: eval` with `stage` set to the output
+    /// format and the record's `path`/`line`/`record`) and, like a limit, it
+    /// stops the whole run: rows after it would belong to a different table.
+    #[error("{origin}: stage `{stage}`: {message}")]
+    Output {
+        origin: Origin,
+        stage: String,
+        message: String,
+    },
+
     #[error("{0}")]
     Runtime(String),
 
@@ -69,7 +81,7 @@ impl AppError {
         match self {
             Self::Query(_) => ErrorCode::Query,
             Self::Usage(_) => ErrorCode::Usage,
-            Self::Eval { .. } => ErrorCode::Eval,
+            Self::Eval { .. } | Self::Output { .. } => ErrorCode::Eval,
             Self::Runtime(_) => ErrorCode::Runtime,
             Self::Limit(_) => ErrorCode::LimitExceeded,
             Self::NoMatch(_) => ErrorCode::NoMatch,
@@ -92,8 +104,22 @@ impl AppError {
         matches!(self, Self::Limit(_))
     }
 
+    /// Errors that end the run wherever they happen, `--strict` or not: the
+    /// remaining records could only repeat the diagnostic or mislead.
+    pub fn is_fatal(&self) -> bool {
+        matches!(self, Self::Limit(_) | Self::Output { .. })
+    }
+
     pub fn eval(origin: &Origin, stage: impl Into<String>, message: impl Into<String>) -> Self {
         Self::Eval {
+            origin: origin.clone(),
+            stage: stage.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn output(origin: &Origin, stage: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::Output {
             origin: origin.clone(),
             stage: stage.into(),
             message: message.into(),
@@ -113,7 +139,7 @@ impl AppError {
             "exit_code".to_owned(),
             JsonValue::Number(self.exit_code().into()),
         );
-        if let Self::Eval { origin, stage, .. } = self {
+        if let Self::Eval { origin, stage, .. } | Self::Output { origin, stage, .. } = self {
             object.insert("stage".to_owned(), JsonValue::String(stage.clone()));
             object.insert(
                 "path".to_owned(),
@@ -165,6 +191,11 @@ mod tests {
                 "no_match",
                 1,
             ),
+            (
+                AppError::output(&Origin::default(), "csv", "needs an object"),
+                "eval",
+                1,
+            ),
         ];
         for (error, code, exit_code) in cases {
             assert_eq!(error.code().as_str(), code);
@@ -173,6 +204,31 @@ mod tests {
             assert_eq!(json(&error)["exit_code"], exit_code);
             assert!(json(&error)["message"].is_string());
         }
+    }
+
+    #[test]
+    fn table_errors_stop_the_run_and_look_like_eval() {
+        let origin = Origin {
+            path: Some(Arc::new(PathBuf::from("a.json"))),
+            line: Some(7),
+            record: 3,
+            captures: None,
+        };
+        let error = AppError::output(&origin, "csv", "key outside the header");
+        let diagnostic = json(&error);
+        assert_eq!(diagnostic["stage"], "csv");
+        assert_eq!(diagnostic["path"], "a.json");
+        assert_eq!(diagnostic["line"], 7);
+        assert_eq!(diagnostic["record"], 3);
+        assert_eq!(
+            error.to_string(),
+            "a.json:7 (record 3): stage `csv`: key outside the header"
+        );
+
+        assert!(error.is_fatal());
+        assert!(AppError::Limit("--max-results".to_owned()).is_fatal());
+        assert!(!AppError::eval(&origin, "jq", "boom").is_fatal());
+        assert!(!AppError::Runtime("boom".to_owned()).is_fatal());
     }
 
     #[test]

@@ -9,7 +9,14 @@ use std::process::{Command, Stdio};
 fn run(filter: &str, input: &str) -> (String, String, i32) {
     let pipeline = format!("jq({filter})");
     let mut child = Command::new(env!("CARGO_BIN_EXE_ux"))
-        .args(["-f", "json", "-O", "text", "-e", &pipeline])
+        .args([
+            "--input-format",
+            "json",
+            "--output-format",
+            "text",
+            "-e",
+            &pipeline,
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -76,7 +83,7 @@ fn runtime_errors_are_reported_not_swallowed() {
 #[test]
 fn unknown_jq_syntax_fails_at_compile_time() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ux"))
-        .args(["-e", "jq(. |", "-f", "json"])
+        .args(["-e", "jq(. |", "--input-format", "json"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

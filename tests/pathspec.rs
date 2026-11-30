@@ -69,7 +69,7 @@ fn path_spec_selects_exactly_the_conforming_files_and_exposes_captures() {
         .args([
             "--path-spec",
             SPEC,
-            "-f",
+            "--input-format",
             "text",
             "--with-source",
             "-e",
@@ -142,7 +142,7 @@ fn bad_specs_fail_before_any_file_is_opened() {
         (r"data/{x:re:a(?# ) )b}/{f:glob:*.txt}", "unbalanced `)`"),
     ] {
         ux().current_dir(dir.path())
-            .args(["--path-spec", spec, "-e", "text()"])
+            .args(["--path-spec", spec, "-e", "tostring()"])
             .assert()
             .code(2)
             .stdout("")
@@ -156,7 +156,7 @@ fn path_spec_and_positional_paths_are_mutually_exclusive() {
     let dir = tempdir().unwrap();
     scenario(dir.path());
     ux().current_dir(dir.path())
-        .args(["--path-spec", SPEC, "-e", "text()", "data"])
+        .args(["--path-spec", SPEC, "-e", "tostring()", "data"])
         .assert()
         .code(2)
         .stderr(predicate::str::contains("cannot be used with"));
@@ -168,7 +168,14 @@ fn directory_ending_spec_does_not_silently_append_a_globstar() {
     scenario(dir.path());
     let dir_spec = SPEC.strip_suffix("/{file:glob:*.txt}").unwrap();
     ux().current_dir(dir.path())
-        .args(["--path-spec", dir_spec, "-f", "text", "-e", "text()"])
+        .args([
+            "--path-spec",
+            dir_spec,
+            "--input-format",
+            "text",
+            "-e",
+            "tostring()",
+        ])
         .assert()
         .success()
         .stdout("");
@@ -182,7 +189,7 @@ fn shorthand_spec_is_a_usage_error() {
         .args([
             "--path-spec",
             r"data/{%Y-%m-%d}/{*.txt}",
-            "-f",
+            "--input-format",
             "text",
             "-e",
             r#"re(r"hit")"#,
@@ -202,9 +209,9 @@ fn captures_stage_injects_read_only_captures_on_demand() {
         .args([
             "--path-spec",
             SPEC,
-            "-f",
+            "--input-format",
             "text",
-            "-O",
+            "--output-format",
             "text",
             "-e",
             r#"jq(select(. != null)) | captures() | jq(.ts)"#,

@@ -17,7 +17,7 @@ impl RegexStage {
 
     pub fn evaluate(&self, value: Value<'_>) -> Result<Vec<Value<'static>>, String> {
         let Value::Text(text) = value else {
-            return Err("re accepts text only; use text() first".to_owned());
+            return Err("re accepts text only; use tostring() first".to_owned());
         };
         if self.regex.captures_len() == 1 {
             return Ok(self

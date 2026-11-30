@@ -2,30 +2,49 @@
 
 ## Unreleased
 
+### 不兼容改动
+
+> 相对 0.4.1。已经装了旧 skill、或把旧参数写死在脚本里的调用方，升级时需要同步更新。
+
+- **破坏（参数改名）**：`-f` / `--format` 改为 `--input-format`，`-O` / `--output` 改为 `--output-format`，两者都没有短名，旧名不再被接受。动机：`-f` 与 jq 的 `--from-file` 撞车，`-O` 与 sort / curl 的「输出文件」撞车，而 `-f text`、`-O text`、`text()` 让同一个词承担了三种含义。旧写法以退出 2 失败，报错直接写出应改用的参数（`` `-f` was removed; use `--input-format <INPUT_FORMAT>` ``），而不是一句 `unexpected argument`；`--help` 与五种 shell 的补全脚本里只剩新名字。
+- **破坏（阶段改名）**：`text()` 改为 `tostring()`（与 jq 的 `tostring` 同名同义）。诊断里的 `stage` 由 `text` 变为 `tostring`，类型错误提示改为 `use tostring() first`。旧名字 `text()` 仍然可以解析，旧管道不会失效，但它不再出现在文档、`--help` 和补全里。
+- 作为取值的 `text` 不变：`--input-format text` 按纯文本读，`--output-format text` 原样输出。
+
 ### 新增
 
+- **新增（CSV / TSV 输出）**：`--output-format csv` 和 `tsv` 把结果写成表格：一个对象一行，逐行流式输出，可以直接交给 pandas 或 Excel 的导入。规则详见 README「CSV / TSV 输出」，要点：
+  - 表头：给了 `--csv-columns a,b,c` 就按它来，列表的顺序就是列的顺序；没给则取第一条记录的键，按字典序。对象的键到达输出端时已经排好序，所以列的顺序只能靠 `--csv-columns` 控制。
+  - 列的范围：给了 `--csv-columns` 时，列表以外的键按设计丢弃，缺的键留空；没给时，后面的记录缺键留空，**多出表头以外的键则报错**。
+  - 单元格：字符串原样，数字保留精度，`true` / `false` 原样，`null` 与缺失留空，数组与对象写成紧凑 JSON 文本。
+  - 转义：RFC 4180，字段含分隔符、引号、CR 或 LF 时加引号，内部的引号写两遍；行尾恒为 LF；UTF-8，无 BOM。Excel 双击打开会把中文读成乱码，需要走「从文本/CSV」导入，pandas 不受影响。
+  - 空结果：给了 `--csv-columns` 仍输出表头，下游读到一张空表；没给则什么都不输出。
+  - 与 `--with-source` 互斥（`Usage(2)`），与 `--output-format text` 同一条规则。
+- **新增（表格形状错误立即停止）**：记录不是对象、或多出表头以外的键时，输出 `code: eval`、`stage: csv` 或 `tsv` 的诊断（带出错记录的 `path` / `line` / `record`），并**立即停止整个运行**，不论是否加了 `--strict`：出错前已经写出的行保留，之后的输入不再读取，退出 1。静默少一列被明确排除在外。
+- **新增（`--csv-columns`）**：逗号分隔的列名列表，只对 `--output-format csv` / `tsv` 有效；空列名和重复列名是 `Usage(2)`。
 - **新增（警告带结构化路径）**：与某个输入有关的 warning（`empty file`、`assumed GB18030`、`binary input skipped`、`incompatible`、发现遍历失败）在 `--error-format json` 下带 `path` 字段（正斜杠；stdin 为 `null`），与 `eval` 诊断的 `path` 口径一致，Agent 不必再从 `message` 文本里解析路径。文本模式不变。
 - **新增（`slurp()` 与 `--with-source` 同用时告警）**：聚合数组只能携带首条记录的来源，此前只写在「已知限制」里；现在两者同用时输出一条 warning（`--quiet` 可压），数据不变。
 - **新增（`--require-match`）**：没有任何结果时退出 1，诊断码 `no_match`，不区分原因——没有命中任何文件、stdin 读到 EOF 时一条记录都没有、或流水线没有产出；`--list` 的清单为空同样退出 1。动机：上游命令提前退出只是关闭管道，`ux` 读到的是 EOF 而不是错误，所以 stdin 下的空结果和真零匹配无法区分；这个开关让调用方把「空」直接定义为失败。
-- **新增（格式误判提示）**：整文档 JSON 解析失败、而输入里其实是多个 JSON 值时，报错末尾提示 `-f jsonl`；JSONL 某一行在结尾处被截断时（典型原因是把一个多行 JSON 文档按 JSONL 读）提示 `-f json`。普通的语法错误不加提示。
+- **新增（格式误判提示）**：整文档 JSON 解析失败、而输入里其实是多个 JSON 值时，报错末尾提示 `--input-format jsonl`；JSONL 某一行在结尾处被截断时（典型原因是把一个多行 JSON 文档按 JSONL 读）提示 `--input-format json`。普通的语法错误不加提示。
 - **新增（工程）**：
   - `check_test_count.py` 不再写死总数：让 cargo 报出全部测试可执行文件，逐个 `--list` 取数量，与 `docs/cli-design.md` 的测试表逐行对账；`--write` 刷新表格，`--selftest` 离线自检解析逻辑并接入 CI。
   - `check_skill_zip.py --write` 从源码确定性地重建 `dist/ux-extract.zip`（固定排序与时间戳），同样的源码重复打包得到逐字节相同的文件；`INSTALL.md` 里给维护者的打包命令换成这一条。
   - 新增 `.github/workflows/fuzz.yml`，用 libFuzzer 冒烟运行两个 fuzz target（此前只校验清单能解析，从未执行）；`src/pathspec.rs` 新增 5000 条生成式 spec 的随机测试，任何拒绝都是退出 2 且不 panic。
   - `check_release_version.py` 现在还检查 README 与 `INSTALL.md` 里钉住版本的下载链接（`releases/download/v<版本>/`）都指向当前版本，并在每次检查前先跑一遍离线自检；`Cargo.toml` 补上 `repository`；`--help` 的 AGENT CONTRACT 段补上 Git Bash / MSYS2 把 `//a` 改写成路径的提示。
-  - 新增 `tests/snapshot.rs`：把 stdout 和 stderr 同 `tests/snapshots/` 下提交的文件逐字节比较（`-O json` 的排版与键序、`--with-source`、raw 与 `split()`、`--list` 清单、结构化 warning、格式提示、`--require-match`、长帮助），让「多次调用字节级稳定」有物证；有意改动输出后用 `UX_BLESS=1` 重新生成并审阅 diff。
+  - 新增 `tests/snapshot.rs`：把 stdout 和 stderr 同 `tests/snapshots/` 下提交的文件逐字节比较（`--output-format json` 的排版与键序、`--with-source`、raw 与 `split()`、`--list` 清单、结构化 warning、格式提示、`--require-match`、长帮助），让「多次调用字节级稳定」有物证；有意改动输出后用 `UX_BLESS=1` 重新生成并审阅 diff。
   - `tests/jq_compat.rs` 从 3 项扩到 7 项：把 README「`jq()` 阶段与 jq 的差异」里的支持与不支持清单固定成测试，依赖升级后若行为变化会在 CI 里暴露。
 
 ### 测试
 
-- 补上评审指出的测试缺口：`--path-regex` 多个模式同时生效；zsh、fish、elvish 补全脚本；尺寸上限的边界（恰好等于上限通过，少一字节失败，覆盖全部整文档与逐行格式）；CSV/TSV 记录大小的口径（按字段内容字节计，不含分隔符）与空表头、重复表头；重复 `--ns` 时后一个绑定生效；`--fuzzy` 与 `--exclude` 组合及 `--list` 与实际处理一致；`--skip-incompatible` 接不同输入类型的首阶段（`check()` 不接受节点输入）；`-O json` 加 `slurp()` 的嵌套形状改为解析后断言；正则注释（`(?#...)` 不是 regex 语法，会被拒绝；注释用 `(?x)`，可跨行）。
+- 补上评审指出的测试缺口：`--path-regex` 多个模式同时生效；zsh、fish、elvish 补全脚本；尺寸上限的边界（恰好等于上限通过，少一字节失败，覆盖全部整文档与逐行格式）；CSV/TSV 记录大小的口径（按字段内容字节计，不含分隔符）与空表头、重复表头；重复 `--ns` 时后一个绑定生效；`--fuzzy` 与 `--exclude` 组合及 `--list` 与实际处理一致；`--skip-incompatible` 接不同输入类型的首阶段（`check()` 不接受节点输入）；`--output-format json` 加 `slurp()` 的嵌套形状改为解析后断言；正则注释（`(?#...)` 不是 regex 语法，会被拒绝；注释用 `(?x)`，可跨行）。
+- CSV / TSV 输出与改名的测试：表头取首条记录的键、`--csv-columns` 的投影与顺序、空结果只剩表头、多出的键让整个运行停止且不再读后面的文件（有无 `--strict` 各一次）、非对象被拒并给出整形提示、RFC 4180 转义与大整数保真；`text()` 仍可解析而诊断只写 `tostring`；旧参数名以退出 2 失败并给出新名，`--help` 和五种补全脚本里不再出现旧名。冒烟用例从 45 条增加到 54 条。
 
 ### 文档
 
 - **更正（stdin 的 EOF 语义）**：此前 README 与 skill 写「`rc=0` 且输出为空只可能是真零匹配」，属于过度承诺。实测上游命令提前退出只是关闭管道，`ux` 读到的是 EOF 而不是读错误：已读到的完整记录照常处理、退出 0，只有记录在中途被截断才报错。因此 stdin 输入下的空 `rc=0` 仍可能是上游什么都没写就退出了；需要确定性时改用文件输入或 shell 的 `pipefail`。新增两条真实 stdin 管道的集成测试把这一行为固定下来。
 - README 快速开始改用 `sample/` 下的真实文件，每条命令都能直接运行并标注实际输出；发布流程删掉并不存在的 `github` remote；skill 的硬规则补上 HTML 隐式 `<tbody>` 与小写折叠；recipes 新增聚合一节（`slurp()` 之后的分组、求和与拍平）。
 - README 新增「`jq()` 阶段与 jq 的差异」：基于逐个实测（约 130 个常用表达式）列出参数含义、字符串结果、键序、`infinite`/`nan`、`from_entries`、`debug`/`stderr`、跨记录与退出码九处差异，以及确实不支持的函数清单。此前只有「只保证实测过的函数」一句，既没有说清缺什么，也低估了覆盖面。
-- 文档补齐几处此前没写明的行为：`--path-spec` 的 64 段 / 32 捕获上限及其报错文本（`--help` 同步）；`-O json` / `-O jsonl` 的对象键按字典序输出；`--max-*-size` 恰好等于上限时通过，CSV/TSV 的记录大小只计字段内容；阶段参数可以换行，正则注释用 `(?x)`；SKILL 在没有 Python 时如何跳过预检；README 的工具链说明改为依赖 `rust-toolchain.toml`，不再手写 `+1.88.0`。
+- 文档补齐几处此前没写明的行为：`--path-spec` 的 64 段 / 32 捕获上限及其报错文本（`--help` 同步）；`--output-format json` / `--output-format jsonl` 的对象键按字典序输出；`--max-*-size` 恰好等于上限时通过，CSV/TSV 的记录大小只计字段内容；阶段参数可以换行，正则注释用 `(?x)`；SKILL 在没有 Python 时如何跳过预检；README 的工具链说明改为依赖 `rust-toolchain.toml`，不再手写 `+1.88.0`。
+- README 新增「CSV / TSV 输出」（规则表与示例）和「从 0.4.x 迁移」（旧名与新名对照）；skill 的契约参考、硬规则、recipes 和排障条目同步了新的参数名、`tostring()` 与表格输出的用法；`--help` 的阶段表、输入输出段和示例同步，并把超长的帮助文本改成可读的常量。
 
 ## 0.4.1 — 2026-11-28
 

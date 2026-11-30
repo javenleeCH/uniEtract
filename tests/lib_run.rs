@@ -137,7 +137,15 @@ fn diagnostic_from(stderr: &[u8]) -> serde_json::Value {
 fn run_emits_data_only_and_returns_zero() {
     let _guard = hook_guard();
     let _hook = QuietHook::install();
-    let parsed = cli(&["ux", "-f", "jsonl", "-O", "text", "-e", "jq(.id)"]);
+    let parsed = cli(&[
+        "ux",
+        "--input-format",
+        "jsonl",
+        "--output-format",
+        "text",
+        "-e",
+        "jq(.id)",
+    ]);
     let mut stdin = Cursor::new(b"{\"id\":1}\n{\"id\":2}\n".to_vec());
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -155,9 +163,9 @@ fn an_output_side_broken_pipe_is_a_normal_termination() {
         "ux",
         "--error-format",
         "json",
-        "-f",
+        "--input-format",
         "jsonl",
-        "-O",
+        "--output-format",
         "text",
         "-e",
         "jq(.id)",
@@ -174,10 +182,18 @@ fn an_output_side_broken_pipe_is_a_normal_termination() {
 fn a_runtime_wrapped_read_failure_is_reported() {
     let _guard = hook_guard();
     let _hook = QuietHook::install();
-    // -f json takes the whole-document read path, which wraps io::Error into
+    // --input-format json takes the whole-document read path, which wraps io::Error into
     // AppError::Runtime. is_broken_pipe() only matches AppError::Io, so this is
     // a real error, NOT a normal pipe termination.
-    let parsed = cli(&["ux", "--error-format", "json", "-f", "json", "-e", "jq(.)"]);
+    let parsed = cli(&[
+        "ux",
+        "--error-format",
+        "json",
+        "--input-format",
+        "json",
+        "-e",
+        "jq(.)",
+    ]);
     let mut stdin = BrokenInput { served: false };
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -198,11 +214,27 @@ fn an_input_side_broken_pipe_is_a_runtime_error() {
     // AppError::Runtime, so they report `runtime(1)` instead of a silent 0.
     let cases: &[(&[&str], &str)] = &[
         (
-            &["ux", "--error-format", "json", "-f", "text", "-e", "text()"],
+            &[
+                "ux",
+                "--error-format",
+                "json",
+                "--input-format",
+                "text",
+                "-e",
+                "tostring()",
+            ],
             "line",
         ),
         (
-            &["ux", "--error-format", "json", "-f", "json", "-e", "jq(.)"],
+            &[
+                "ux",
+                "--error-format",
+                "json",
+                "--input-format",
+                "json",
+                "-e",
+                "jq(.)",
+            ],
             "first",
         ),
     ];
@@ -237,8 +269,8 @@ fn usage_errors_remain_structured_without_a_process_entry_point() {
         "--error-format",
         "json",
         "-e",
-        "text()",
-        "-O",
+        "tostring()",
+        "--output-format",
         "text",
         "--with-source",
     ]);
@@ -261,9 +293,9 @@ fn a_panic_is_converged_into_a_runtime_diagnostic() {
         "ux",
         "--error-format",
         "json",
-        "-f",
+        "--input-format",
         "jsonl",
-        "-O",
+        "--output-format",
         "text",
         "-e",
         "jq(.id)",

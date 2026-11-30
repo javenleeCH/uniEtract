@@ -13,8 +13,9 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | 参数 | 作用 |
 |---|---|
 | `-e`, `--extract` | 管道表达式 |
-| `-f`, `--format` | `auto\|json\|jsonl\|yaml\|toml\|xml\|html\|text\|csv\|tsv` |
-| `-O`, `--output` | `jsonl`（默认）\| `text` \| `json` |
+| `--input-format FORMAT` | `auto\|json\|jsonl\|yaml\|toml\|xml\|html\|text\|csv\|tsv`。没有短名：旧的 `-f` / `--format` 已删除，用了会退出 2 并提示新名 |
+| `--output-format MODE` | `jsonl`（默认）\| `text` \| `json` \| `csv` \| `tsv`。没有短名：旧的 `-O` / `--output` 已删除，处理方式同上 |
+| `--csv-columns a,b,c` | 只配合 `--output-format csv\|tsv`：固定列的顺序和范围。不在列表里的键丢弃，缺的键留空；不给时表头取首条记录的键（字典序），多出的键报错 |
 | `--text-mode` | `lines`（默认）\| `raw` |
 | `--encoding` | `utf-8\|utf-16le\|utf-16be\|gbk\|gb18030\|auto` |
 | `--ns PREFIX=URI` | XPath 前缀绑定，可重复；URI 与文档命名空间 URI 匹配 |
@@ -22,13 +23,13 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `--path-regex REGEX` | 对归一化相对路径做后置正则过滤（可重复，全 AND），不剪枝 |
 | `--root DIR` | 发现基准目录：相对位置参数与 `--path-spec` 都以它为锚（默认当前目录）；绝对位置参数不受影响 |
 | `--sort-by CAPTURE[:num]` | 按 path-spec 命名捕获排序；`CAPTURE` 字符串、`CAPTURE:num` 数值；捕获名必须是 spec 会产出的，否则 `Usage(2)` |
-| `--list`, `--dry-run` | 只输出输入集 JSONL，不读文件内容；每行带 `type`/`path`（及 path-spec 的 `captures`），并追加 `format`（仅当格式可由 `-f` 或扩展名确定；内容无关提示） |
+| `--list`, `--dry-run` | 只输出输入集 JSONL，不读文件内容；每行带 `type`/`path`（及 path-spec 的 `captures`），并追加 `format`（仅当格式可由 `--input-format` 或扩展名确定；内容无关提示） |
 | `--completions SHELL` | bash / zsh / fish / powershell / elvish |
 | `--error-format` | `text`（默认）\| `json` |
 | `--quiet`, `--silent` | 只压**非结果影响** warning，错误照常输出；结果影响 warning（跳文件/空文件/没命中/零匹配）照出，JSON 带 `"category":"result_set"` |
 | `--require-match` | 没有任何结果时退出 1（`code: no_match`），不区分原因；`--list` 清单为空同样退出 1。输入来自管道、或空结果必须算失败时使用 |
 | `--no-stdin` | 完全拒绝 stdin（隐式或 `-`），CI / agent 必加 |
-| `--with-source` | 输出 `{value, source:{path,line,record,captures}}`；与 `-O text` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符，可直接对账 |
+| `--with-source` | 输出 `{value, source:{path,line,record,captures}}`；与 `--output-format text`、`csv`、`tsv` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符，可直接对账 |
 | `--fuzzy QUERY` | 对归一化相对路径做后置模糊过滤（不做目录剪枝） |
 | `--exclude GLOB` | 追加排除 glob，可重复 |
 | `--no-default-ignore` | 关闭默认忽略表（`.git`、`.hg`、`.svn`、`target`、`node_modules`、`.venv`、`__pycache__`、`.trae`） |
@@ -40,7 +41,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `--max-record-size` | 单行/记录/切分片段上限，默认 8MiB |
 | `--max-results N` | 第 N+1 条**结果**时报错退出 1，立即停止。注意：它限制的是输出端记录数，不是流入 `slurp()` 的输入数——`slurp()` 会先吃进全部输入再产出 1 条聚合结果，因此 `--max-results` 无法截断 slurp 的输入，只作用于聚合后（或 slurp 后各阶段展开）的输出记录 |
 | `--line-buffered` | 逐条 flush；长驻管道必加 |
-| `--compact` | 关闭 `-O json` 缩进 |
+| `--compact` | 关闭 `--output-format json` 缩进 |
 
 ## 9 个阶段
 
@@ -49,7 +50,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `jq(FILTER)` | Data / Text | JSON 字符串回落 Text，其余 Data |
 | `xpath(EXPR)` | Node | nodeset 展开为 Node；标量结果为 Text/Data |
 | `re(PATTERN)` | Text | 无捕获组输出完整匹配 Text；有捕获组输出含 `0`/`1`/命名键的 Data 对象 |
-| `text()` | 任意 | string-value / 原样 / 紧凑 JSON → Text |
+| `tostring()` | 任意 | string-value / 原样 / 紧凑 JSON → Text。旧名 `text()` 仍可用，但文档、`--help` 和诊断里只写 `tostring` |
 | `attr(NAME)` | 元素或属性 Node | 属性值 Text，缺失则 0 条 |
 | `split(PATTERN)` | Text | 按正则切分的 Text 片段，空片段丢弃、不 trim |
 | `slurp()` | 任意 | 全部输入收敛为一个 Data 数组，至多一个，跨文件全局 |
@@ -60,10 +61,13 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 
 ## 输入与输出
 
-- `-f auto` 依赖扩展名；无扩展名的 JSONL 会被误判为 JSON，必须显式 `-f jsonl`。YAML/TOML/CSV/TSV 也建议显式指定。
+- `--input-format auto` 依赖扩展名；无扩展名的 JSONL 会被误判为 JSON，必须显式 `--input-format jsonl`。YAML/TOML/CSV/TSV 也建议显式指定。
 - BOM 会被剥离；`auto` 回退 GB18030 时 stderr 有 `assumed GB18030` warning。转码前原始字节受 `--max-input-size` 约束，解码后不再二次套用。
-- 输出换行恒为 LF。`-O jsonl` 每行紧凑 JSON；`-O json` 聚合成数组（默认缩进 2）；`-O text` 原样文本。
-- `-O json` 与 `slurp()` 会在写第一个字节前缓存全部结果；`--with-source` 叠加 `slurp()` 只保留第一条来源，同用时有一条 warning 提醒。
+- 输出换行恒为 LF。`--output-format jsonl` 每行紧凑 JSON；`--output-format json` 聚合成数组（默认缩进 2）；`--output-format text` 原样文本。
+- `--output-format csv` / `tsv`：一个对象一行，逐行流式输出。只有对象能成行，其余类型报错并提示用 `jq({column: .})` 整形。单元格：字符串原样、数字保精度、`null` 与缺失留空、数组/对象为紧凑 JSON；按 RFC 4180 转义，LF 行尾，无 BOM（Excel 请走「从文本/CSV」导入）。
+- csv/tsv 的表头：给了 `--csv-columns` 就按它来（此时零结果也输出表头）；没给则取首条记录的键，按字典序（此时零结果不输出任何内容）。
+- csv/tsv 遇到多出表头以外的键、或不能成行的值，会输出 `code: eval`、`stage: csv|tsv` 的诊断并**立即停止整个运行**，不论 `--strict`。已写出的行保留，退出 1。宁可失败，不静默少一列。
+- `--output-format json` 与 `slurp()` 会在写第一个字节前缓存全部结果；`--with-source` 叠加 `slurp()` 只保留第一条来源，同用时有一条 warning 提醒。
 - 文件按归一化相对路径字典序串行处理；`--list` 顺序与实际处理顺序一致，多次调用字节级稳定。
 
 ## 诊断与退出码
@@ -81,14 +85,14 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 |---|---|---|
 | `query` | 管道语法 / 阶段编译失败（含未绑定 XPath 前缀） | 2 |
 | `usage` | 参数非法或互斥 | 2 |
-| `eval` | 求值阶段失败 | 1 |
+| `eval` | 求值阶段失败；csv/tsv 的表格形状错误也在这里，`stage` 为 `csv` / `tsv`，并立即停止整个运行 | 1 |
 | `runtime` | 运行期错误（含收敛后的 panic） | 1 |
 | `limit_exceeded` | `--max-results` 触顶 | 1 |
 | `no_match` | `--require-match` 下没有任何结果（含 `--list` 清单为空） | 1 |
 | `io` | IO 错误 | 1 |
 | `warning` | 非致命告警 | 0 |
 
-退出码：`0` 成功（含零匹配）、`1` 运行期错误、`2` 参数/编译错误。`--max-results` 触顶时 `-O json` 不会吐残缺数组。
+退出码：`0` 成功（含零匹配）、`1` 运行期错误、`2` 参数/编译错误。`--max-results` 触顶时 `--output-format json` 不会吐残缺数组。
 
 ## 稳定保证与当前行为
 
@@ -100,24 +104,26 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 
 | stderr | 含义 | 动作 |
 |---|---|---|
-| 空 | stdin 读到 EOF 且没有记录匹配；也可能是上游命令什么都没写就退出了 | 复核表达式与 `-f`；输入来自管道且要确定性时，改用文件或 `pipefail`，或加 `--require-match` 让空结果直接失败 |
+| 空 | stdin 读到 EOF 且没有记录匹配；也可能是上游命令什么都没写就退出了 | 复核表达式与 `--input-format`；输入来自管道且要确定性时，改用文件或 `pipefail`，或加 `--require-match` 让空结果直接失败 |
 | `no input files matched` | glob / 目录 / `--path-spec` 没命中 | `ux --list` 复核输入集 |
 | `no input files left after --fuzzy/--path-regex filtering` | 发现的文件被后置过滤全部滤掉 | 去掉过滤条件跑 `ux --list`，再检查 `--fuzzy` / `--path-regex` |
 | `binary input skipped` / `incompatible` | 文件被跳过 | 加 `--force-text` 或调整首阶段 |
 | `empty file (no records)` | 0 字节文件已打开但不产生记录（空 stdin 不警告） | 对账时记为「空」而非「缺失」 |
 | `assumed GB18030` | 编码回退 | 显式 `--encoding` |
-| `processed N file(s), 0 results` | 打开 ≥1 个文件但产物 0 条（无错误） | 这是零匹配的可见信号；复核表达式 / `-f` |
+| `processed N file(s), 0 results` | 打开 ≥1 个文件但产物 0 条（无错误） | 这是零匹配的可见信号；复核表达式 / `--input-format` |
 
 结果影响型 warning（`no input files matched` / `binary input skipped` / `incompatible` / `empty file` / `processed N file(s), 0 results`）**不受 `--quiet` 压制**，JSON 带 `"category":"result_set"`——依赖退出码时也可放心加 `--quiet`。
 
 ## 常见陷阱
 
 - `--help` / `--version` / `--completions` 的 stdout 是给人或 shell 看的，不是数据。
-- 非 strict 模式下单文件出错仍会继续处理其余文件，`rc=1` 且已产出的 jsonl/text 结果保留；`-O json` 失败时不输出部分聚合。
+- 非 strict 模式下单文件出错仍会继续处理其余文件，`rc=1` 且已产出的 jsonl/text 结果保留；`--output-format json` 失败时不输出部分聚合。两类错误例外，有无 `--strict` 都立即停止：`--max-results` 触顶、csv/tsv 的表格形状错误。
+- `--output-format csv` / `tsv` 只接受对象。需要固定的列顺序、或记录的键不统一时，用 `--csv-columns` 明确列出要的列。
+- 旧参数名 `-f`、`-O` 已删除；旧阶段名 `text()` 仍可用。写新命令一律用 `--input-format`、`--output-format`、`tostring()`。
 - HTML 容错树会插入隐式 `<tbody>` 并折叠标签/属性名为小写，`//table/tr`、`//A` 可能静默零匹配。
 - CSV 字段一律字符串，数值比较前用 `jq(.n |= tonumber)`。
 - `regex` crate 无回溯引用、无 lookaround。
-- `jq()` 阶段由 jaq 求值，不是完整的 jq：没有 `input` / `inputs`、`@csv` / `@tsv`、`$ENV`（`env` 可用）；`from_entries` 只认 `key` / `value`；`debug` / `stderr` 不产生任何输出；对象键按字典序输出；字符串结果是文本值，`-O text` 下不带引号。完整清单见 README 的「`jq()` 阶段与 jq 的差异」。
+- `jq()` 阶段由 jaq 求值，不是完整的 jq：没有 `input` / `inputs`、`@csv` / `@tsv`、`$ENV`（`env` 可用）；`from_entries` 只认 `key` / `value`；`debug` / `stderr` 不产生任何输出；对象键按字典序输出；字符串结果是文本值，`--output-format text` 下不带引号。完整清单见 README 的「`jq()` 阶段与 jq 的差异」。
 - Windows Git Bash / MSYS2 会把 `-e` 里的 `//a`、`//b:book` 当 UNC 路径改写。执行前设 `MSYS2_ARG_CONV_EXCL='*'` 或改用 PowerShell。
 - `--skip-incompatible` 只判断首阶段与源文件类型，阶段链中段的类型不匹配仍是错误。
 - 默认 64 KiB 输出缓冲；长驻管道（如 `tail -f`）务必加 `--line-buffered`。

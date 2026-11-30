@@ -305,7 +305,7 @@ mod tests {
         write(dir.path(), "b.json", "{}");
         write(dir.path(), "a.json", "{}");
         write(dir.path(), "sub/c.json", "{}");
-        let cli = cli(&["ux", "-e", "text()", dir.path().to_str().unwrap()]);
+        let cli = cli(&["ux", "-e", "tostring()", dir.path().to_str().unwrap()]);
         let (inputs, _) = discover_for_test(&cli);
         let names: Vec<_> = inputs
             .iter()
@@ -325,7 +325,7 @@ mod tests {
         write(dir.path(), "keep.txt", "x");
         write(dir.path(), "target/generated.txt", "x");
         write(dir.path(), ".git/config", "x");
-        let cli = cli(&["ux", "-e", "text()", dir.path().to_str().unwrap()]);
+        let cli = cli(&["ux", "-e", "tostring()", dir.path().to_str().unwrap()]);
         let (inputs, _) = discover_for_test(&cli);
         assert_eq!(inputs.len(), 1);
         match &inputs[0] {
@@ -344,7 +344,7 @@ mod tests {
         let cli = cli(&[
             "ux",
             "-e",
-            "text()",
+            "tostring()",
             "--max-depth",
             "0",
             "--exclude",
@@ -377,7 +377,7 @@ mod tests {
         write(dir.path(), "b.json", "{}");
         write(dir.path(), "a.json", "{}");
         let pattern = format!("{}/*.json", dir.path().to_str().unwrap());
-        let cli = cli(&["ux", "-e", "text()", &pattern]);
+        let cli = cli(&["ux", "-e", "tostring()", &pattern]);
         let (inputs, _) = discover_for_test(&cli);
         assert_eq!(inputs.len(), 2);
     }
@@ -386,7 +386,7 @@ mod tests {
     fn empty_glob_is_success_with_warning() {
         let dir = tempdir().unwrap();
         let pattern = format!("{}/*.none", dir.path().to_str().unwrap());
-        let cli = cli(&["ux", "-e", "text()", &pattern]);
+        let cli = cli(&["ux", "-e", "tostring()", &pattern]);
         let (inputs, stderr) = discover_for_test(&cli);
         assert!(inputs.is_empty());
         assert!(stderr.contains("no input files matched"));
@@ -396,7 +396,7 @@ mod tests {
     fn quiet_does_not_suppress_result_affecting_discovery_warning() {
         let dir = tempdir().unwrap();
         let pattern = format!("{}/*.none", dir.path().to_str().unwrap());
-        let cli = cli(&["ux", "-e", "text()", "--quiet", &pattern]);
+        let cli = cli(&["ux", "-e", "tostring()", "--quiet", &pattern]);
         let mut stderr = Vec::new();
         {
             let mut reporter = Reporter::new(&mut stderr, ErrorFormat::Text, true);

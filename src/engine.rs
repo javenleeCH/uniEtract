@@ -58,7 +58,8 @@ impl Pipeline {
             && !source.intersects(first.input_types())
         {
             return Err(AppError::Query(format!(
-                "-f {format:?} produces {}, but the first stage `{}` requires {}",
+                "--input-format {} produces {}, but the first stage `{}` requires {}",
+                format.as_str(),
                 source.describe(),
                 first.name(),
                 first.input_types().describe()
@@ -213,7 +214,7 @@ mod tests {
         assert_eq!(error.exit_code(), 2);
         assert!(error.to_string().contains("requires Node"));
         assert!(compile("jq(.) | xpath(\"//a\")", InputFormat::Json).is_err());
-        assert!(compile("text() | xpath(\"//a\")", InputFormat::Text).is_err());
+        assert!(compile("tostring() | xpath(\"//a\")", InputFormat::Text).is_err());
     }
 
     #[test]
@@ -235,7 +236,7 @@ mod tests {
 
     #[test]
     fn skip_incompatible_uses_the_first_stage_only() {
-        let pipeline = compile("xpath(\"//a\") | text()", InputFormat::Auto).unwrap();
+        let pipeline = compile("xpath(\"//a\") | tostring()", InputFormat::Auto).unwrap();
         assert!(!pipeline.accepts_source(InputFormat::Json));
         assert!(pipeline.accepts_source(InputFormat::Xml));
     }

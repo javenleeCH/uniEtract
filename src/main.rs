@@ -1,12 +1,25 @@
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};
 use clap_complete::{Shell, generate};
-use uniextract::cli::{Cli, CompletionShell, ErrorFormat};
+use uniextract::cli::{Cli, CompletionShell, ErrorFormat, retired_flag_hint};
 
 fn main() -> ExitCode {
-    let mut cli = Cli::parse();
+    // `Cli::parse` exits on error itself; going through `try_parse` lets an
+    // old script that still uses `-f` / `-O` be told what to type instead.
+    let mut cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            if let Some(hint) = retired_flag_hint(&error) {
+                let mut stderr = io::stderr().lock();
+                let _ = writeln!(stderr, "error: {hint}");
+                let _ = writeln!(stderr, "For more information, try '--help'.");
+                return ExitCode::from(2);
+            }
+            error.exit()
+        }
+    };
 
     if let Some(requested) = cli.completions {
         let shell = match requested {

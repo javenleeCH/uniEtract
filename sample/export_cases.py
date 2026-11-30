@@ -28,13 +28,13 @@ NOTES = {
     # basic/
     "basic/json-regex-jq": "JSON 数组展开 → 正则命名捕获 → jq 重组对象；三行 id 顺序应为 42、7、99，且对象里只有 id 一个键。",
     "basic/jsonl-with-source": "JSONL 每行一条记录，`--with-source` 注入 line/record/value；核对首行 line=1、record=1、value=1，末行 value=3。",
-    "basic/yaml": "YAML 映射转 JSON 后 jq 取嵌套字段；`-O text` 输出字符串时不能带引号。",
+    "basic/yaml": "YAML 映射转 JSON 后 jq 取嵌套字段；`--output-format text` 输出字符串时不能带引号。",
     "basic/toml": "TOML 的 `[server]` 表被正确建模；数字 8080 在 text 模式下不带引号、不变成字符串字面量。",
     "basic/xml-ns-attr": "`--ns b=urn:books` 绑定前缀，`xpath` 选元素再 `attr` 取属性；默认 JSON 输出应保留双引号。",
     "basic/html-attr": "HTML 走 DOM 解析；两个 `<a>` 的 href 按文档顺序输出，不能丢第二个。",
     "basic/csv-select": "CSV 表头映射 + jq 过滤；关键是第 3 行 `\"disk, full\"` 的逗号必须留在同一字段内。",
     "basic/tsv": "TSV 用制表符分列，两行 name 依次为 alice、bob。",
-    "basic/text-log-regex": "`-f text` 逐行记录 + 正则捕获 + `-O text`；只输出两条 ERROR 内容，INFO 行被零匹配自然过滤。",
+    "basic/text-log-regex": "`--input-format text` 逐行记录 + 正则捕获 + `--output-format text`；只输出两条 ERROR 内容，INFO 行被零匹配自然过滤。",
     "basic/text-lines": "text 模式逐行输出且中文 UTF-8 无损；末尾只有一个换行，不能多出空行。",
     # edge/ bytes and encodings
     "edge/text-raw-split": "`--text-mode raw` 下用 `split()` 按分隔线切块再取正则；每行都应同时给出 0（整段匹配）、1（捕获组）和 id 三个键。",
@@ -53,7 +53,7 @@ NOTES = {
     "edge/binary-stdin-skip": "stdin 含 NUL：跳过该输入并在 stderr 提示 `binary input skipped`，rc 仍为 0、stdout 空；与上一条的文件级 invalid UTF-8 区分开。",
     "edge/max-record-size": "`--max-record-size 1KiB` 拦住 4096 字节的行，rc=1 且 stderr 点明 `line exceeds --max-record-size`。",
     "edge/no-extension-auto-misdetects": "无扩展名文件按内容自动嗅探会误判为 JSON 并报 `invalid JSON`；重点是把误判显式化（rc=1），不是悄悄出零结果。",
-    "edge/no-extension-explicit-jsonl": "与上一条对照：`-f jsonl` 显式声明后同一文件正常解析出 1、2。",
+    "edge/no-extension-explicit-jsonl": "与上一条对照：`--input-format jsonl` 显式声明后同一文件正常解析出 1、2。",
     # edge/ HTML tree shape
     "edge/implicit-tbody-not-visible": "html5ever 插入隐式 `<tbody>`，因此 `//table/tr` 零匹配；零匹配是正常结果（rc=0、stdout 空）。",
     "edge/explicit-tbody-visible": "与上一条对照：显式写 `//table/tbody/tr` 能取到 x，确认 DOM 树里确实存在 tbody 层。",
@@ -66,11 +66,21 @@ NOTES = {
     "edge/prefixed-same-uri": "文档用 x 前缀、表达式用 b 前缀，只要 URI 相同仍能匹配，输出 PRE-1。",
     # cli/
     "cli/slurp-across-files": "`slurp()` 跨两个文件聚合 3+2=5 条记录，只输出一次结果 5；顺序与文件参数一致。",
-    "cli/json-pretty": "`-O json` 把流式结果收成单个数组并 pretty 打印；核对缩进、键按字母序、末尾换行。",
+    "cli/json-pretty": "`--output-format json` 把流式结果收成单个数组并 pretty 打印；核对缩进、键按字母序、末尾换行。",
     "cli/json-compact": "与上一条同样的数组，`--compact` 压成一行，无多余空格。",
     "cli/max-results-is-not-silent": "`--max-results 2` 截断后必须 rc=1 且 stderr 提到 `--max-results`；stdout 仍保留前两行 1、2。",
-    "cli/with-source-text-conflict": "`--with-source` 与 `-O text` 互斥，参数校验前置：rc=2、stdout 空、stderr 含 `mutually exclusive`。",
+    "cli/with-source-text-conflict": "`--with-source` 与 `--output-format text` 互斥，参数校验前置：rc=2、stdout 空、stderr 含 `mutually exclusive`。",
     "cli/nesting-guard": "300 层嵌套括号在编译期被 `check_nesting(128)` 拦下：rc=2、stderr 含 `nesting exceeds 128`，绝不能栈溢出（rc=101/134）。",
+    # cli/ csv and tsv output
+    "cli/csv-output": "`--output-format csv` 一个对象一行；表头取首条记录的键（字典序 id,label）。含逗号的值按 RFC 4180 加引号，其余值不加。",
+    "cli/csv-columns-order": "`--csv-columns name,id` 指定列的顺序；记录里多余的键（msg）按设计丢弃，不报错。",
+    "cli/tsv-output": "`--output-format tsv` 规则与 csv 相同，分隔符换成制表符；核对三行 alice、bob、carol。",
+    "cli/csv-header-only": "指定了列但没有结果时仍输出表头：下游读到的是一张空表，而不是空文件。",
+    "cli/csv-extra-key-stops-the-run": "第 3 条记录多出 `extra` 键：rc=1，前两行保留，后面的输入不再读；诊断是 `code:eval`、`stage:csv`。静默丢列是不允许的。",
+    "cli/csv-non-object-is-an-error": "标量不能成行：rc=1、stdout 空、stderr 点明 `needs an object, got a number`，并提示用 `jq({column: .})` 整形。",
+    "cli/with-source-csv-conflict": "`--with-source` 与 csv 互斥：rc=2、stderr 含 `mutually exclusive`（与 text 模式是同一条规则）。",
+    "cli/retired-flags-point-forward": "旧的 `-f` 已删除：rc=2，stderr 说明它被移除并给出 `--input-format`，而不是一句 `unexpected argument`。",
+    "cli/text-stage-still-accepted": "旧写法 `text()` 仍然可用，它是 `tostring()` 的无文档别名，输出与 `tostring()` 完全相同。",
     # discover/
     "discover/default-ignore-prunes": "`--fuzzy noise` 递归目录时剪掉 `node_modules/`、`target/`；两个 noise.json 都不会被读到，stdout 空。",
     "discover/fuzzy": "fuzzy 命中 `configs/prodconfig.yaml` 并读出 db.prod；核对不是 dev.yaml。",
@@ -82,14 +92,14 @@ NOTES = {
 CMD_OVERRIDE = {
     "cli/nesting-guard": (
         'E=$(python -c "print(\'jq(\' + \'(\'*300 + \'.a\' + \')\'*300 + \')\')")\n'
-        'echo null | ux -f json -e "$E"'
+        'echo null | ux --input-format json -e "$E"'
     ),
 }
 
 GROUP_INFO = {
     "basic": "每种输入格式的标准通路，优先抽 2–3 条确认格式嗅探与输出模式。",
     "edge": "输入卫生、编码、HTML 树形与命名空间；风险最高，建议重点抽样。",
-    "cli": "会话聚合、输出收口与参数/编译期错误契约。",
+    "cli": "会话聚合、输出格式（含 csv/tsv）与参数/编译期错误契约。",
     "discover": "目录发现、默认剪枝、排序与 fuzzy 过滤。",
 }
 
@@ -289,7 +299,7 @@ def render(cases):
     add("- 编码与输入卫生：12–16、23–27")
     add("- 错误与边界契约：22、25、26、39、40、41（尤其 41 必须看到 rc=2 而不是进程崩溃）")
     add("- HTML 树形：28–32；命名空间：05、33–35")
-    add("- 聚合与输出：36–38；文件发现确定性：42–45")
+    add("- 聚合与输出：36–41；csv/tsv 输出与旧参数名：42–50；文件发现确定性：51–54")
     add("")
     add("## 3. 用例总览")
     add("")
@@ -385,8 +395,10 @@ def render(cases):
         for needle in case.get("stdout_contains", []):
             add(f"- stdout 必须包含：{inline(needle)}")
         stderr = case.get("stderr_contains")
-        if stderr:
-            add(f"- stderr 必须包含：{inline(stderr)}")
+        if isinstance(stderr, str):
+            stderr = [stderr]
+        for needle in stderr or []:
+            add(f"- stderr 必须包含：{inline(needle)}")
         add("")
 
     add("## 6. 已修复事项与清单边界")

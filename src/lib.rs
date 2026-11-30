@@ -117,11 +117,11 @@ fn run_inner(
 
     /// Extension-only, content-free format hint for a `--list` inventory entry.
     /// `--list` never opens files, so this is a *hint* (extension-derived) and
-    /// is only present when the format is deterministic from `-f` or the
+    /// is only present when the format is deterministic from `--input-format` or the
     /// extension; unknown/extension-less files omit the field rather than guess.
     fn add_format_hint(entry: &mut JsonValue, cli: &Cli, path: &std::path::Path) {
-        let format = if cli.format != InputFormat::Auto {
-            Some(cli.format)
+        let format = if cli.input_format != InputFormat::Auto {
+            Some(cli.input_format)
         } else {
             crate::source::detect_format_by_extension(Some(path))
         };
@@ -146,7 +146,7 @@ fn run_inner(
     let pipeline = match Pipeline::compile(
         pipeline_source,
         &cli.namespaces,
-        cli.format,
+        cli.input_format,
         Limits {
             max_record_size: cli.max_record_size,
         },
@@ -155,8 +155,8 @@ fn run_inner(
         Err(error) => return reporter.fatal(error),
     };
 
-    if cli.compact && cli.output != OutputMode::Json {
-        reporter.warn("--compact only affects -O json; ignoring");
+    if cli.compact && cli.output_format != OutputMode::Json {
+        reporter.warn("--compact only affects --output-format json; ignoring");
     }
     if cli.with_source && pipeline.aggregates() {
         // An aggregate has one source object for many records; say up front
@@ -181,12 +181,17 @@ fn run_inner(
 
     let mut output = OutputSink::new(
         stdout,
-        cli.output,
+        cli.output_format,
         cli.with_source,
         OutputOptions {
             compact: cli.compact,
             line_buffered: cli.line_buffered || cli.interactive,
             max_results: cli.max_results,
+            csv_columns: cli
+                .csv_columns
+                .clone()
+                .map(|list| list.0)
+                .unwrap_or_default(),
         },
     );
     let mut session = pipeline.session();
@@ -278,11 +283,13 @@ fn run_inner(
             if error.is_broken_pipe() {
                 return 0;
             }
-            let limit_reached = error.is_limit();
+            let stops_run = error.is_fatal();
             let code = reporter.error(&error);
-            if limit_reached {
-                // Do not emit a partial aggregate, and do not keep walking files:
-                // every later record would only repeat the same diagnostic.
+            if stops_run {
+                // A hard limit or a table-shape error ends the run wherever it
+                // happens, `--strict` or not: do not emit a partial aggregate,
+                // and do not keep walking files. Rows written before a table
+                // error stay visible; nothing after it is produced.
                 output.abandon();
                 let _ = output.flush();
                 return code;
@@ -308,8 +315,9 @@ fn run_inner(
         return reporter.error(&error);
     }
 
-    // A failed `-O json` run must not publish a partial array. jsonl/text
-    // records already written stay visible (partial success is intentional).
+    // A failed `--output-format json` run must not publish a partial array.
+    // jsonl/text/table records already written stay visible (partial success
+    // is intentional).
     if had_errors {
         output.abandon();
     }

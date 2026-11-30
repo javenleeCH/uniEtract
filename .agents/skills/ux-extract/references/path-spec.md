@@ -64,7 +64,7 @@ data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/render_service/{mins:re:\d
 ux --path-spec 'data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/render_service/{mins:re:\d+}min/hidumper/txt/{file:glob:*.txt}' --list
 
 # 2. 正式抽取：从命中的 dump 里取 NativeHeap pss，并带溯源
-ux --error-format json --path-spec 'data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/render_service/{mins:re:\d+}min/hidumper/txt/{file:glob:*.txt}' -f text -O jsonl --with-source -e 're(r"NativeHeap pss:\s*(?<pss>\d+)") | jq({pss})'
+ux --error-format json --path-spec 'data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/render_service/{mins:re:\d+}min/hidumper/txt/{file:glob:*.txt}' --input-format text --output-format jsonl --with-source -e 're(r"NativeHeap pss:\s*(?<pss>\d+)") | jq({pss})'
 ```
 
 `--with-source` 的输出形如 `{"source":{"captures":{...},"line":5,"path":"...","record":5},"value":{"pss":"12345"}}`：captures 在 `source` 里，按名字字典序，值一律字符串。

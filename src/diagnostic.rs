@@ -93,7 +93,7 @@ impl<'a> Reporter<'a> {
     }
 
     /// Report one error and return the process exit code. stdout is never
-    /// touched here, so `-O json` stays parseable even on failure.
+    /// touched here, so `--output-format json` stays parseable even on failure.
     pub fn error(&mut self, error: &AppError) -> u8 {
         if error.is_broken_pipe() {
             return 0;

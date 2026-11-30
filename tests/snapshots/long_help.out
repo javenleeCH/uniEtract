@@ -12,17 +12,20 @@ Options:
   -e, --extract <PIPELINE>
           Extraction pipeline, for example: jq(.items[]) | re(r"id=(\d+)") Omit it only with --list or --completions
 
-  -f, --format <FORMAT>
-          Input format
+      --input-format <INPUT_FORMAT>
+          Input format of the sources
           
           [default: auto]
           [possible values: auto, json, jsonl, yaml, toml, xml, html, text, csv, tsv]
 
-  -O, --output <OUTPUT>
-          Output mode
+      --output-format <OUTPUT_FORMAT>
+          Output format: jsonl (one compact JSON value per line), text (strings unquoted), json (one array), csv/tsv (one row per object)
           
           [default: jsonl]
-          [possible values: jsonl, text, json]
+          [possible values: jsonl, text, json, csv, tsv]
+
+      --csv-columns <COLUMNS>
+          Column order for --output-format csv|tsv, as a comma-separated list. Keys outside the list are dropped and missing keys are left empty; without it the header is the first record's keys
 
       --text-mode <TEXT_MODE>
           Read text as lines or as one raw document
@@ -97,7 +100,7 @@ Options:
           Flush stdout after every result (for pipelines needing output before EOF)
 
       --compact
-          Disable pretty printing for -O json
+          Disable pretty printing for --output-format json
 
       --error-format <FORMAT>
           Emit diagnostics as newline-delimited JSON on stderr (for agents)
@@ -130,10 +133,10 @@ Options:
           Print version
 
 STAGES
-  jq(FILTER)      JSON filter (jaq, a jq subset: only tested functions/axes)
+  jq(FILTER)      JSON filter (jaq, a jq subset; README lists what differs)
   xpath(EXPR)     XPath 1.0 over XML/HTML nodes
   re(PATTERN)     Rust regex; captures become objects with 0/1/named keys
-  text()          string-value of any item
+  tostring()      string form of any item: strings as-is, other values as JSON
   attr(NAME)      attribute value of an element or attribute node
   split(PATTERN)  split text into fragments
   slurp()         collect ALL inputs into one array (the only cross-record reduce;
@@ -142,15 +145,18 @@ STAGES
   check(FILTER)   assert each record satisfies FILTER; passes it through unchanged
 
   Every stage is per-record map; only slurp() aggregates across records.
-  jaq is NOT full jq: group_by works after slurp(), but complex/reduce
-  expressions may be unsupported or memory-heavy — for large reduce jobs,
-  stream with -O jsonl and hand off to a real engine.
+  jaq is NOT full jq: there is no input/inputs, @csv/@tsv or $ENV. For large
+  reduce jobs, stream with --output-format jsonl and hand off to a real engine.
 
 INPUT / OUTPUT
   Formats  auto|json|jsonl|yaml|toml|xml|html|text|csv|tsv
-  Output   -O jsonl (default) | text | json ; --with-source adds provenance
-  -f auto uses the extension; specify -f for JSONL/YAML/TOML/CSV without one.
-  -O json and slurp() buffer everything before writing the first byte.
+  Output   jsonl (default) | text | json | csv | tsv
+  --input-format auto follows the file extension; name the format for
+  JSONL/YAML/TOML/CSV files without one.
+  --output-format json and slurp() buffer everything before the first byte;
+  the other formats stream.
+  csv/tsv take one row per object. The header is the first record's keys, or
+  --csv-columns; a record with a key outside the header stops the run (eval, 1).
 
 AGENT CONTRACT
   stdout   data only; --list writes a JSONL inventory of the inputs instead
@@ -181,8 +187,9 @@ PATH SPEC
 
 ROADMAP
   0.4.0 ships --path-regex/--root alongside --path-spec and an opt-in
-  captures() stage. slurp() and -O json stay. Extraction hints are not
-  planned. The library surface stays internal: no stable public API is promised.
+  captures() stage. slurp() and --output-format json stay. Extraction hints
+  are not planned. The library surface stays internal:
+  no stable public API is promised.
   Input-side BrokenPipe is a runtime(1) error with a diagnostic; only the
   output side (e.g. `| head`) exits 0 as a normal termination. An upstream
   that exits early only closes stdin: that is EOF, so the complete records
@@ -190,7 +197,8 @@ ROADMAP
 
 EXAMPLES
   ux -e 'jq(.items[].msg)' data.json
-  ux -f html -e 'xpath("//a") | attr("href")' page.html
-  ux -f jsonl -O text -e 'slurp() | jq(length)' a.jsonl b.jsonl
+  ux --input-format html -e 'xpath("//a") | attr("href")' page.html
+  ux --input-format jsonl --output-format text -e 'slurp() | jq(length)' a.jsonl b.jsonl
+  ux --output-format csv --csv-columns id,name -e 'jq({id, name})' users.jsonl
   ux --list .
   ux --error-format json -e 'jq(.id)' data.json

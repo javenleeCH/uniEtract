@@ -54,7 +54,7 @@ fn process_json(
     let value = serde_json::from_str(&source).map_err(|error| {
         // The most common way to get here is JSON Lines read as one document.
         let hint = if holds_several_json_values(&source) {
-            "; the input holds several JSON values: if this is JSON Lines, pass -f jsonl"
+            "; the input holds several JSON values: if this is JSON Lines, pass --input-format jsonl"
         } else {
             ""
         };
@@ -65,18 +65,18 @@ fn process_json(
 
 /// True when `source` parses as a first JSON value followed by more input.
 /// A single malformed document (no complete first value) returns false, so
-/// the "-f jsonl" hint is only suggested when it can actually be right.
+/// the "--input-format jsonl" hint is only suggested when it can actually be right.
 fn holds_several_json_values(source: &str) -> bool {
     let mut values = serde_json::Deserializer::from_str(source).into_iter::<JsonValue>();
     matches!(values.next(), Some(Ok(_))) && values.next().is_some()
 }
 
 /// A record that ends in the middle of a value is what you get when one
-/// multi-line JSON document is fed to `-f jsonl` (or when a producer was cut
+/// multi-line JSON document is fed to `--input-format jsonl` (or when a producer was cut
 /// off). serde_json classifies both as `Eof`.
 fn eof_hint(error: &serde_json::Error) -> &'static str {
     if error.classify() == serde_json::error::Category::Eof {
-        "; if this is one multi-line JSON document, pass -f json"
+        "; if this is one multi-line JSON document, pass --input-format json"
     } else {
         ""
     }

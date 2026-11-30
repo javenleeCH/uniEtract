@@ -274,7 +274,7 @@ fn scenario_7_three_native_heap_pss_values_carry_source_metadata() {
         .args([
             "--path-spec",
             SPEC,
-            "-f",
+            "--input-format",
             "text",
             "--with-source",
             "-e",

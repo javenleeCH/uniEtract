@@ -1,0 +1,1 @@
+{"code":"eval","exit_code":1,"line":2,"message":"events.jsonl:2 (record 2): stage `csv`: record has a key that is not in the header: `extra`; give every record the same keys, or list the columns with --csv-columns","path":"events.jsonl","record":2,"stage":"csv"}

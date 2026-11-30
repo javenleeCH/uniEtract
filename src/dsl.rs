@@ -132,8 +132,11 @@ fn build_stage(name: &str, argument: &str) -> Result<StageSpec, AppError> {
         "jq" => Err(AppError::Query("jq requires a filter".to_owned())),
         "xpath" => Ok(StageSpec::XPath(parse_string_argument(inner, "xpath")?)),
         "re" => Ok(StageSpec::Regex(parse_string_argument(inner, "re")?)),
-        "text" if inner.is_empty() => Ok(StageSpec::Text),
-        "text" => Err(AppError::Query("text() takes no arguments".to_owned())),
+        // `text()` is the retired spelling of `tostring()`: it keeps working
+        // but is no longer documented, so an old pipeline neither breaks nor
+        // needs a rewrite.
+        "tostring" | "text" if inner.is_empty() => Ok(StageSpec::Text),
+        "tostring" | "text" => Err(AppError::Query("tostring() takes no arguments".to_owned())),
         "slurp" if inner.is_empty() => Ok(StageSpec::Slurp),
         "slurp" => Err(AppError::Query("slurp() takes no arguments".to_owned())),
         "attr" => Ok(StageSpec::Attr(parse_string_argument(inner, "attr")?)),
@@ -220,7 +223,7 @@ mod tests {
 
     #[test]
     fn preserves_jq_pipes_and_nested_parentheses() {
-        let stages = parse(r#"jq(.items[] | select(.ok) | {id}) | text()"#).unwrap();
+        let stages = parse(r#"jq(.items[] | select(.ok) | {id}) | tostring()"#).unwrap();
         assert_eq!(
             stages,
             vec![
@@ -244,7 +247,7 @@ mod tests {
 
     #[test]
     fn rejects_empty_and_unclosed_stages() {
-        assert!(parse("text() | | text()").is_err());
+        assert!(parse("tostring() | | tostring()").is_err());
         assert!(parse("jq(.a").is_err());
         assert!(parse(r#"re("\d")"#).is_err());
     }
@@ -296,7 +299,7 @@ mod tests {
 
     #[test]
     fn multibyte_characters_next_to_separators_are_safe() {
-        let stages = parse(r#"re("中文|处理") | text()"#).unwrap();
+        let stages = parse(r#"re("中文|处理") | tostring()"#).unwrap();
         assert_eq!(
             stages,
             vec![StageSpec::Regex("中文|处理".to_owned()), StageSpec::Text,]
@@ -324,7 +327,7 @@ mod tests {
     #[test]
     fn a_bare_r_is_not_mistaken_for_a_raw_string() {
         assert_eq!(
-            parse("jq(r) | text()").unwrap(),
+            parse("jq(r) | tostring()").unwrap(),
             vec![StageSpec::Jq("r".to_owned()), StageSpec::Text,]
         );
         assert_eq!(
@@ -339,13 +342,13 @@ mod tests {
         // pseudo-random stream; `parse` must always return, never panic.
         let seeds = [
             r##"re(r#"unterminated"##,
-            "jq(.a)) | text()",
+            "jq(.a)) | tostring()",
             "jq(((.a)",
             r#"re("trailing\)"#,
-            "re(\"中|文\") | text()",
+            "re(\"中|文\") | tostring()",
             "r\"not a string start\"",
-            "text() | ",
-            "| text()",
+            "tostring() | ",
+            "| tostring()",
             "",
             "re(r#####\"x\"#####)",
         ];
@@ -354,7 +357,20 @@ mod tests {
         }
 
         const PIECES: [&str; 14] = [
-            "r", "#", "\"", "'", "(", ")", "|", "\\", " ", "\n", "jq", "text()", "中", ".",
+            "r",
+            "#",
+            "\"",
+            "'",
+            "(",
+            ")",
+            "|",
+            "\\",
+            " ",
+            "\n",
+            "jq",
+            "tostring()",
+            "中",
+            ".",
         ];
         let mut state = 0x1234_5678_u64;
         for _ in 0..2000 {
@@ -389,7 +405,7 @@ mod tests {
 
     #[test]
     fn structural_errors_carry_a_byte_position() {
-        let error = parse("jq(.a | | text()").err().unwrap().to_string();
+        let error = parse("jq(.a | | tostring()").err().unwrap().to_string();
         assert!(error.contains("invalid pipeline at byte"), "{error}");
     }
 

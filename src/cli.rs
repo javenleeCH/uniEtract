@@ -3,6 +3,82 @@ use std::path::Path;
 
 use crate::error::AppError;
 
+/// Shown after `-h`.
+const EXAMPLES: &str = "Examples:\n  ux -e 'jq(.items[].msg)' data.json\n  ux --input-format jsonl --output-format text -e 'slurp() | jq(length)' a.jsonl\n  ux --output-format csv --csv-columns id,name -e 'jq({id, name})' users.jsonl\n  ux --list .\n\nRun `ux --help` for the stage reference and agent contract.";
+
+/// Shown after `--help`. The wording is pinned by tests/snapshots and read by
+/// agents that never open the README: say what is true, and name every limit.
+const LONG_HELP: &str = r#"STAGES
+  jq(FILTER)      JSON filter (jaq, a jq subset; README lists what differs)
+  xpath(EXPR)     XPath 1.0 over XML/HTML nodes
+  re(PATTERN)     Rust regex; captures become objects with 0/1/named keys
+  tostring()      string form of any item: strings as-is, other values as JSON
+  attr(NAME)      attribute value of an element or attribute node
+  split(PATTERN)  split text into fragments
+  slurp()         collect ALL inputs into one array (the only cross-record reduce;
+                  memory grows with record count; like jq -s)
+  captures()      path-spec captures object (opt-in; null without --path-spec)
+  check(FILTER)   assert each record satisfies FILTER; passes it through unchanged
+
+  Every stage is per-record map; only slurp() aggregates across records.
+  jaq is NOT full jq: there is no input/inputs, @csv/@tsv or $ENV. For large
+  reduce jobs, stream with --output-format jsonl and hand off to a real engine.
+
+INPUT / OUTPUT
+  Formats  auto|json|jsonl|yaml|toml|xml|html|text|csv|tsv
+  Output   jsonl (default) | text | json | csv | tsv
+  --input-format auto follows the file extension; name the format for
+  JSONL/YAML/TOML/CSV files without one.
+  --output-format json and slurp() buffer everything before the first byte;
+  the other formats stream.
+  csv/tsv take one row per object. The header is the first record's keys, or
+  --csv-columns; a record with a key outside the header stops the run (eval, 1).
+
+AGENT CONTRACT
+  stdout   data only; --list writes a JSONL inventory of the inputs instead
+  stderr   one diagnostic per line; --error-format json emits {code,message,exit_code}
+  --quiet  suppresses non-result-affecting warnings, never errors
+  codes    0 success (including zero matches), 1 runtime, 2 usage/compile
+  empty    rc=0 with no output can mean an upstream wrote nothing; add
+  --require-match to make an empty result exit 1 (code no_match)
+  stdin    no paths reads stdin; an interactive stdin is rejected unless - is given
+  msys2    Git Bash / MSYS2 rewrite //a in -e to a UNC path: set
+           MSYS2_ARG_CONV_EXCL='*' or use PowerShell
+  --completions bash|zsh|fish|powershell|elvish prints a completion script
+
+PATH SPEC
+  Segments are /-separated; placeholders must be {name:re:...} or {name:glob:...}.
+  Since 0.3.1, time:/lit:/shorthand forms, unknown kinds and calendar
+  validation are gone: they fail with Usage(2) before any directory is opened.
+  Express validity in the re: fragment. Captures are read-only string metadata
+  in --list and --with-source; they never feed the pipeline unless you call
+  captures() to inject them explicitly (0.4.0 opt-in).
+  A directory-ending spec does not append **; spell out the file segment.
+  Anchored at the current directory unless --root is given; conflicts with
+  positional paths.
+  glob rejects [...] character classes; re: rejects top-level | and unbalanced
+  parentheses. --max-depth is ignored here (segment count defines depth).
+  Up to 64 segments and 32 named captures in total, nested groups included;
+  more is Usage(2) before any directory is opened.
+
+ROADMAP
+  0.4.0 ships --path-regex/--root alongside --path-spec and an opt-in
+  captures() stage. slurp() and --output-format json stay. Extraction hints
+  are not planned. The library surface stays internal:
+  no stable public API is promised.
+  Input-side BrokenPipe is a runtime(1) error with a diagnostic; only the
+  output side (e.g. `| head`) exits 0 as a normal termination. An upstream
+  that exits early only closes stdin: that is EOF, so the complete records
+  already read are processed and the exit code is 0.
+
+EXAMPLES
+  ux -e 'jq(.items[].msg)' data.json
+  ux --input-format html -e 'xpath("//a") | attr("href")' page.html
+  ux --input-format jsonl --output-format text -e 'slurp() | jq(length)' a.jsonl b.jsonl
+  ux --output-format csv --csv-columns id,name -e 'jq({id, name})' users.jsonl
+  ux --list .
+  ux --error-format json -e 'jq(.id)' data.json"#;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "ux",
@@ -10,8 +86,8 @@ use crate::error::AppError;
     version,
     about = "Compose jq, XPath and regex extraction stages",
     long_about = "Compose jq, XPath and regex extraction stages into one record stream.\n\nReads files, directories, globs or stdin and emits JSONL by default. Diagnostics go to stderr with stable exit codes; stdout carries data only.",
-    after_help = "Examples:\n  ux -e 'jq(.items[].msg)' data.json\n  ux -f jsonl -O text -e 'slurp() | jq(length)' a.jsonl\n  ux --list .\n\nRun `ux --help` for the stage reference and agent contract.",
-    after_long_help = "STAGES\n  jq(FILTER)      JSON filter (jaq, a jq subset: only tested functions/axes)\n  xpath(EXPR)     XPath 1.0 over XML/HTML nodes\n  re(PATTERN)     Rust regex; captures become objects with 0/1/named keys\n  text()          string-value of any item\n  attr(NAME)      attribute value of an element or attribute node\n  split(PATTERN)  split text into fragments\n  slurp()         collect ALL inputs into one array (the only cross-record reduce;\n                  memory grows with record count; like jq -s)\n  captures()      path-spec captures object (opt-in; null without --path-spec)\n  check(FILTER)   assert each record satisfies FILTER; passes it through unchanged\n\n  Every stage is per-record map; only slurp() aggregates across records.\n  jaq is NOT full jq: group_by works after slurp(), but complex/reduce\n  expressions may be unsupported or memory-heavy — for large reduce jobs,\n  stream with -O jsonl and hand off to a real engine.\n\nINPUT / OUTPUT\n  Formats  auto|json|jsonl|yaml|toml|xml|html|text|csv|tsv\n  Output   -O jsonl (default) | text | json ; --with-source adds provenance\n  -f auto uses the extension; specify -f for JSONL/YAML/TOML/CSV without one.\n  -O json and slurp() buffer everything before writing the first byte.\n\nAGENT CONTRACT\n  stdout   data only; --list writes a JSONL inventory of the inputs instead\n  stderr   one diagnostic per line; --error-format json emits {code,message,exit_code}\n  --quiet  suppresses non-result-affecting warnings, never errors\n  codes    0 success (including zero matches), 1 runtime, 2 usage/compile\n  empty    rc=0 with no output can mean an upstream wrote nothing; add\n  --require-match to make an empty result exit 1 (code no_match)\n  stdin    no paths reads stdin; an interactive stdin is rejected unless - is given\n  msys2    Git Bash / MSYS2 rewrite //a in -e to a UNC path: set\n           MSYS2_ARG_CONV_EXCL='*' or use PowerShell\n  --completions bash|zsh|fish|powershell|elvish prints a completion script\n\nPATH SPEC\n  Segments are /-separated; placeholders must be {name:re:...} or {name:glob:...}.\n  Since 0.3.1, time:/lit:/shorthand forms, unknown kinds and calendar\n  validation are gone: they fail with Usage(2) before any directory is opened.\n  Express validity in the re: fragment. Captures are read-only string metadata\n  in --list and --with-source; they never feed the pipeline unless you call\n  captures() to inject them explicitly (0.4.0 opt-in).\n  A directory-ending spec does not append **; spell out the file segment.\n  Anchored at the current directory unless --root is given; conflicts with\n  positional paths.\n  glob rejects [...] character classes; re: rejects top-level | and unbalanced\n  parentheses. --max-depth is ignored here (segment count defines depth).\n  Up to 64 segments and 32 named captures in total, nested groups included;\n  more is Usage(2) before any directory is opened.\n\nROADMAP\n  0.4.0 ships --path-regex/--root alongside --path-spec and an opt-in\n  captures() stage. slurp() and -O json stay. Extraction hints are not\n  planned. The library surface stays internal: no stable public API is promised.\n  Input-side BrokenPipe is a runtime(1) error with a diagnostic; only the\n  output side (e.g. `| head`) exits 0 as a normal termination. An upstream\n  that exits early only closes stdin: that is EOF, so the complete records\n  already read are processed and the exit code is 0.\n\nEXAMPLES\n  ux -e 'jq(.items[].msg)' data.json\n  ux -f html -e 'xpath(\"//a\") | attr(\"href\")' page.html\n  ux -f jsonl -O text -e 'slurp() | jq(length)' a.jsonl b.jsonl\n  ux --list .\n  ux --error-format json -e 'jq(.id)' data.json"
+    after_help = EXAMPLES,
+    after_long_help = LONG_HELP
 )]
 pub struct Cli {
     /// Extraction pipeline, for example: jq(.items[]) | re(r"id=(\d+)")
@@ -24,14 +100,34 @@ pub struct Cli {
     )]
     pub pipeline: Option<String>,
 
-    /// Input format
-    #[arg(short = 'f', long = "format", value_enum, default_value_t = InputFormat::Auto)]
-    pub format: InputFormat,
+    /// Input format of the sources
+    #[arg(
+        long = "input-format",
+        value_enum,
+        value_name = "INPUT_FORMAT",
+        default_value_t = InputFormat::Auto
+    )]
+    pub input_format: InputFormat,
 
-    /// Output mode
-    #[arg(short = 'O', long = "output", value_enum, default_value_t = OutputMode::Jsonl)]
-    pub output: OutputMode,
+    /// Output format: jsonl (one compact JSON value per line), text (strings
+    /// unquoted), json (one array), csv/tsv (one row per object)
+    #[arg(
+        long = "output-format",
+        value_enum,
+        value_name = "OUTPUT_FORMAT",
+        default_value_t = OutputMode::Jsonl
+    )]
+    pub output_format: OutputMode,
 
+    /// Column order for --output-format csv|tsv, as a comma-separated list.
+    /// Keys outside the list are dropped and missing keys are left empty;
+    /// without it the header is the first record's keys
+    #[arg(
+        long = "csv-columns",
+        value_name = "COLUMNS",
+        value_parser = parse_csv_columns
+    )]
+    pub csv_columns: Option<ColumnList>,
     /// Read text as lines or as one raw document
     #[arg(long, value_enum, default_value_t = TextMode::Lines)]
     pub text_mode: TextMode,
@@ -124,7 +220,7 @@ pub struct Cli {
     #[arg(long)]
     pub line_buffered: bool,
 
-    /// Disable pretty printing for -O json
+    /// Disable pretty printing for --output-format json
     #[arg(long)]
     pub compact: bool,
 
@@ -219,10 +315,17 @@ impl Cli {
         if self.list || self.completions.is_some() {
             return Ok(());
         }
-        if self.with_source && self.output == OutputMode::Text {
+        // --with-source wraps each value in an object; the formats that print
+        // a bare value (text) or a table row (csv/tsv) cannot carry it.
+        if self.with_source && !matches!(self.output_format, OutputMode::Jsonl | OutputMode::Json) {
+            return Err(AppError::Usage(format!(
+                "--with-source and --output-format {} are mutually exclusive; use --output-format jsonl or json to carry source metadata",
+                self.output_format.as_str()
+            )));
+        }
+        if self.csv_columns.is_some() && !self.output_format.is_table() {
             return Err(AppError::Usage(
-                "--with-source and -O text are mutually exclusive; use -O jsonl or -O json to carry source metadata"
-                    .to_owned(),
+                "--csv-columns needs --output-format csv or tsv".to_owned(),
             ));
         }
         if self
@@ -297,6 +400,79 @@ pub enum OutputMode {
     Jsonl,
     Text,
     Json,
+    Csv,
+    Tsv,
+}
+
+impl OutputMode {
+    /// Stable lowercase name; table-shape diagnostics report it as `stage`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Jsonl => "jsonl",
+            Self::Text => "text",
+            Self::Json => "json",
+            Self::Csv => "csv",
+            Self::Tsv => "tsv",
+        }
+    }
+
+    /// csv and tsv: one row per object.
+    pub fn is_table(self) -> bool {
+        matches!(self, Self::Csv | Self::Tsv)
+    }
+
+    pub fn delimiter(self) -> u8 {
+        match self {
+            Self::Tsv => b'\t',
+            _ => b',',
+        }
+    }
+}
+
+/// `--csv-columns a,b,c`, parsed as one argument. A newtype rather than a bare
+/// `Vec`, which clap would treat as a repeatable option of single columns.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ColumnList(pub Vec<String>);
+
+/// The columns must be distinct and non-empty.
+pub fn parse_csv_columns(value: &str) -> Result<ColumnList, String> {
+    let mut columns: Vec<String> = Vec::new();
+    for (index, column) in value.split(',').enumerate() {
+        if column.is_empty() {
+            return Err(format!(
+                "column {} is empty; write a comma-separated list such as id,name",
+                index + 1
+            ));
+        }
+        if columns.iter().any(|seen| seen == column) {
+            return Err(format!("duplicate column `{column}`"));
+        }
+        columns.push(column.to_owned());
+    }
+    Ok(ColumnList(columns))
+}
+
+/// The retired spellings are not arguments of the command any more, so they
+/// appear in neither `--help` nor the completion scripts. This turns clap's
+/// "unexpected argument" for one of them into a message that names the
+/// replacement; every other error gets `None`.
+pub fn retired_flag_hint(error: &clap::Error) -> Option<String> {
+    if error.kind() != clap::error::ErrorKind::UnknownArgument {
+        return None;
+    }
+    let Some(clap::error::ContextValue::String(token)) =
+        error.get(clap::error::ContextKind::InvalidArg)
+    else {
+        return None;
+    };
+    let replacement = match token.as_str() {
+        "-f" | "--format" => "--input-format <INPUT_FORMAT>",
+        "-O" | "--output" => "--output-format <OUTPUT_FORMAT>",
+        long if long.starts_with("--format=") => "--input-format <INPUT_FORMAT>",
+        long if long.starts_with("--output=") => "--output-format <OUTPUT_FORMAT>",
+        _ => return None,
+    };
+    Some(format!("`{token}` was removed; use `{replacement}`"))
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
@@ -395,6 +571,7 @@ fn parse_namespace(value: &str) -> Result<(String, String), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
 
     fn parse(args: &[&str]) -> Cli {
         Cli::try_parse_from(args).unwrap()
@@ -402,7 +579,14 @@ mod tests {
 
     #[test]
     fn rejects_with_source_in_text_mode_before_reading_input() {
-        let cli = parse(&["ux", "-e", "text()", "-O", "text", "--with-source"]);
+        let cli = parse(&[
+            "ux",
+            "-e",
+            "tostring()",
+            "--output-format",
+            "text",
+            "--with-source",
+        ]);
         let error = cli.validate().unwrap_err();
         assert_eq!(error.exit_code(), 2);
         assert!(error.to_string().contains("mutually exclusive"));
@@ -410,20 +594,20 @@ mod tests {
 
     #[test]
     fn rejects_multiple_stdin_markers() {
-        let cli = parse(&["ux", "-e", "text()", "-", "-"]);
+        let cli = parse(&["ux", "-e", "tostring()", "-", "-"]);
         assert_eq!(cli.validate().unwrap_err().exit_code(), 2);
     }
 
     #[test]
     fn rejects_bad_exclude_glob_before_reading_input() {
-        let cli = parse(&["ux", "-e", "text()", "--exclude", "["]);
+        let cli = parse(&["ux", "-e", "tostring()", "--exclude", "["]);
         assert_eq!(cli.validate().unwrap_err().exit_code(), 2);
     }
 
     #[test]
     fn accepts_fuzzy_now_that_discovery_exists() {
         assert!(
-            parse(&["ux", "-e", "text()", "--fuzzy", "prodconfig", "."])
+            parse(&["ux", "-e", "tostring()", "--fuzzy", "prodconfig", "."])
                 .validate()
                 .is_ok()
         );
@@ -441,12 +625,12 @@ mod tests {
     #[test]
     fn accepts_valid_combinations() {
         assert!(
-            parse(&["ux", "-e", "text()", "-O", "text"])
+            parse(&["ux", "-e", "tostring()", "--output-format", "text"])
                 .validate()
                 .is_ok()
         );
         assert!(
-            parse(&["ux", "-e", "text()", "--with-source"])
+            parse(&["ux", "-e", "tostring()", "--with-source"])
                 .validate()
                 .is_ok()
         );
@@ -465,25 +649,25 @@ mod tests {
     #[test]
     fn error_format_defaults_to_text() {
         assert_eq!(
-            parse(&["ux", "-e", "text()"]).error_format,
+            parse(&["ux", "-e", "tostring()"]).error_format,
             ErrorFormat::Text
         );
         assert_eq!(
-            parse(&["ux", "-e", "text()", "--error-format", "json"]).error_format,
+            parse(&["ux", "-e", "tostring()", "--error-format", "json"]).error_format,
             ErrorFormat::Json
         );
     }
 
     #[test]
     fn interactive_stdin_without_paths_is_a_usage_error() {
-        let mut cli = parse(&["ux", "-e", "text()"]);
+        let mut cli = parse(&["ux", "-e", "tostring()"]);
         cli.stdin_is_terminal = true;
         assert_eq!(cli.validate().unwrap_err().exit_code(), 2);
     }
 
     #[test]
     fn explicit_stdin_marker_allows_interactive_input() {
-        let mut cli = parse(&["ux", "-e", "text()", "-"]);
+        let mut cli = parse(&["ux", "-e", "tostring()", "-"]);
         cli.stdin_is_terminal = true;
         assert!(cli.validate().is_ok());
     }
@@ -491,21 +675,21 @@ mod tests {
     #[test]
     fn no_stdin_rejects_implicit_and_explicit_stdin() {
         assert_eq!(
-            parse(&["ux", "-e", "text()", "--no-stdin"])
+            parse(&["ux", "-e", "tostring()", "--no-stdin"])
                 .validate()
                 .unwrap_err()
                 .exit_code(),
             2
         );
         assert_eq!(
-            parse(&["ux", "-e", "text()", "--no-stdin", "-"])
+            parse(&["ux", "-e", "tostring()", "--no-stdin", "-"])
                 .validate()
                 .unwrap_err()
                 .exit_code(),
             2
         );
         assert!(
-            parse(&["ux", "-e", "text()", "--no-stdin", "a.json"])
+            parse(&["ux", "-e", "tostring()", "--no-stdin", "a.json"])
                 .validate()
                 .is_ok()
         );
@@ -516,6 +700,185 @@ mod tests {
         let cli = parse(&["ux", "--dry-run", "a.json"]);
         assert!(cli.list);
         assert!(cli.validate().is_ok());
+    }
+
+    #[test]
+    fn retired_spellings_are_gone_but_point_at_their_replacement() {
+        // The old names are not arguments of the command any more, so they
+        // show up in neither --help nor the completions. An old script that
+        // still uses one is told what to type instead of "unexpected argument".
+        for (arguments, replacement) in [
+            (
+                vec!["ux", "-f", "jsonl", "-e", "tostring()"],
+                "--input-format <INPUT_FORMAT>",
+            ),
+            (
+                vec!["ux", "--format", "jsonl", "-e", "tostring()"],
+                "--input-format <INPUT_FORMAT>",
+            ),
+            (
+                vec!["ux", "--format=jsonl", "-e", "tostring()"],
+                "--input-format <INPUT_FORMAT>",
+            ),
+            (
+                vec!["ux", "-O", "csv", "-e", "tostring()"],
+                "--output-format <OUTPUT_FORMAT>",
+            ),
+            (
+                vec!["ux", "--output", "text", "-e", "tostring()"],
+                "--output-format <OUTPUT_FORMAT>",
+            ),
+            (
+                vec!["ux", "--output=tsv", "-e", "tostring()"],
+                "--output-format <OUTPUT_FORMAT>",
+            ),
+        ] {
+            let error = Cli::try_parse_from(arguments.iter().copied()).unwrap_err();
+            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+            assert_eq!(error.exit_code(), 2);
+            let hint = retired_flag_hint(&error)
+                .unwrap_or_else(|| panic!("no hint for {arguments:?}: {error}"));
+            assert!(hint.contains(replacement), "{arguments:?}: {hint}");
+        }
+
+        // Any other unknown argument is left to clap's own message.
+        for arguments in [
+            vec!["ux", "--nope"],
+            vec!["ux", "-o", "text"],
+            vec!["ux", "--outptu", "text"],
+        ] {
+            let error = Cli::try_parse_from(arguments.iter().copied()).unwrap_err();
+            assert!(
+                retired_flag_hint(&error).is_none(),
+                "{arguments:?}: {error}"
+            );
+        }
+
+        // The command itself no longer knows the old names, short or long.
+        let mut command = Cli::command();
+        let arguments: Vec<_> = command.get_arguments().collect();
+        assert!(
+            arguments
+                .iter()
+                .all(|argument| argument.get_long() != Some("format")
+                    && argument.get_long() != Some("output")),
+            "a retired long name is still an argument"
+        );
+        assert!(
+            arguments
+                .iter()
+                .all(|argument| argument.get_short() != Some('f')
+                    && argument.get_short() != Some('O')),
+            "a retired short name is still an argument"
+        );
+        let help = command.render_long_help().to_string();
+        assert!(help.contains("--input-format <INPUT_FORMAT>"), "{help}");
+        assert!(help.contains("--output-format <OUTPUT_FORMAT>"), "{help}");
+        assert!(
+            !help.contains("--format <") && !help.contains("--output <"),
+            "{help}"
+        );
+    }
+
+    #[test]
+    fn new_spellings_parse_and_default() {
+        let cli = parse(&["ux", "-e", "tostring()", "a.json"]);
+        assert_eq!(cli.input_format, InputFormat::Auto);
+        assert_eq!(cli.output_format, OutputMode::Jsonl);
+        assert_eq!(cli.csv_columns, None);
+        let cli = parse(&[
+            "ux",
+            "--input-format",
+            "tsv",
+            "--output-format",
+            "csv",
+            "--csv-columns",
+            "b,a,b2",
+            "-e",
+            "tostring()",
+        ]);
+        assert_eq!(cli.input_format, InputFormat::Tsv);
+        assert_eq!(cli.output_format, OutputMode::Csv);
+        assert_eq!(
+            cli.csv_columns,
+            Some(ColumnList(vec![
+                "b".to_owned(),
+                "a".to_owned(),
+                "b2".to_owned()
+            ]))
+        );
+        assert!(cli.validate().is_ok());
+    }
+
+    #[test]
+    fn csv_columns_are_checked_before_any_input_is_read() {
+        for (value, complaint) in [
+            ("", "column 1 is empty"),
+            ("a,,b", "column 2 is empty"),
+            ("a,b,a", "duplicate column `a`"),
+        ] {
+            let error = parse_csv_columns(value).unwrap_err();
+            assert!(error.contains(complaint), "{value}: {error}");
+            let error = Cli::try_parse_from([
+                "ux",
+                "--output-format",
+                "csv",
+                "--csv-columns",
+                value,
+                "-e",
+                "tostring()",
+            ])
+            .unwrap_err();
+            assert_eq!(error.exit_code(), 2);
+        }
+        // The option only makes sense for the table formats.
+        for mode in ["jsonl", "json", "text"] {
+            let cli = parse(&[
+                "ux",
+                "--output-format",
+                mode,
+                "--csv-columns",
+                "a",
+                "-e",
+                "tostring()",
+            ]);
+            let error = cli.validate().unwrap_err();
+            assert_eq!(error.exit_code(), 2, "{mode}: {error}");
+            assert!(error.to_string().contains("--csv-columns"), "{error}");
+        }
+    }
+
+    #[test]
+    fn with_source_needs_a_format_that_can_carry_it() {
+        for mode in ["text", "csv", "tsv"] {
+            let cli = parse(&[
+                "ux",
+                "--output-format",
+                mode,
+                "--with-source",
+                "-e",
+                "tostring()",
+            ]);
+            let error = cli.validate().unwrap_err();
+            assert_eq!(error.exit_code(), 2, "{mode}");
+            assert!(error.to_string().contains("mutually exclusive"), "{error}");
+            assert!(error.to_string().contains(mode), "{error}");
+        }
+        for mode in ["jsonl", "json"] {
+            assert!(
+                parse(&[
+                    "ux",
+                    "--output-format",
+                    mode,
+                    "--with-source",
+                    "-e",
+                    "tostring()"
+                ])
+                .validate()
+                .is_ok(),
+                "{mode}"
+            );
+        }
     }
 
     #[test]

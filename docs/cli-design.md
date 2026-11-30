@@ -54,10 +54,10 @@
 
 | 模块 | 职责 |
 |---|---|
-| `main.rs` | 进程入口：`--completions` 短路、注入 TTY 状态、JSON 模式安装空 panic hook |
+| `main.rs` | 进程入口：`--completions` 短路、旧参数名（`-f` / `-O`）的指路报错、注入 TTY 状态、JSON 模式安装空 panic hook |
 | `lib.rs` | `run()` / `run_inner()` 编排、`catch_unwind` 兜底、`--list` 短路、诊断收口 |
-| `cli.rs` | `Cli` 参数定义、`ValueEnum`、`validate()`、长帮助文本 |
-| `error.rs` | `AppError` / `ErrorCode` / `diagnostic()` 结构化字段 |
+| `cli.rs` | `Cli` 参数定义（`--input-format` / `--output-format` / `--csv-columns`，无短名）、`ValueEnum`、`validate()`、长帮助文本、`retired_flag_hint()` |
+| `error.rs` | `AppError` / `ErrorCode` / `diagnostic()` 结构化字段；`Output`（表格形状错误）按 `eval` 上报，与 `Limit` 一样 `is_fatal()` |
 | `diagnostic.rs` | `Reporter`：stderr 单行诊断、文本/JSON 双格式、`--quiet` 只压非结果影响 warning；与输入有关的 warning 在 JSON 里带 `path` |
 | `dsl.rs` + `dsl.pest` | 管道解析：grammar 管结构，Rust 侧管阶段名与字面量 |
 | `stage/{jq,xpath,regex,mod}.rs` | 9 阶段的具体实现 |
@@ -69,7 +69,7 @@
 | `pathspec.rs` | `--path-spec` 编译与段级 frontier 遍历（见 `docs/path-spec-design.md`）、`--sort-by` 排序 |
 | `source.rs` | 输入源打开、BOM / 编码探测、转码、二进制检测、体积限流 |
 | `input.rs` | 按格式切成记录流，附加 `Origin` 溯源 |
-| `output.rs` | `-O jsonl/text/json` 三态输出、`--max-results` 触顶即停、`abandon()` |
+| `output.rs` | `--output-format jsonl/text/json/csv/tsv`：三态值输出加两种表格输出（对象成行、首记录或 `--csv-columns` 定表头、RFC 4180 转义、LF、无 BOM）；`--max-results` 触顶即停、表格形状错误即停、`abandon()` |
 
 ## 4. 执行模型
 
@@ -86,9 +86,9 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 3. `discover()`（或 `pathspec::discover()`）得到输入列表，按归一化相对路径字典序串行处理。
 4. `parse_pipeline()` 编译为 `Vec<StageSpec>`，由 `Pipeline` / `Relay` 逐阶段传递统一 `Item`。
 5. 每个输入经 `InputSource` → `process_source` → `OutputSink`；`Eval` 错误携带 `Origin`（`path` / `line` / `record` / `stage`）。
-6. `--with-source` 把 `Origin` 包进输出；`max_results` 触顶抛 `Limit`，`-O json` 调用 `abandon()` 丢弃未完成的聚合数组。
+6. `--with-source` 把 `Origin` 包进输出；`max_results` 触顶抛 `Limit`，csv/tsv 的表格形状错误抛 `Output`，两者都让整个运行立即停止；`--output-format json` 调用 `abandon()` 丢弃未完成的聚合数组。
 
-**9 个阶段**（`dsl.rs::StageSpec`）：`jq` / `xpath` / `re` / `text` / `attr` / `split` / `slurp` / `captures` / `check`。`slurp()` 与 `-O json` 会在写第一个字节前缓存全部结果；默认 64 KiB 批量写，`--line-buffered` 或 TTY 时逐条 flush。
+**9 个阶段**（`dsl.rs::StageSpec`）：`jq` / `xpath` / `re` / `text` / `attr` / `split` / `slurp` / `captures` / `check`。`slurp()` 与 `--output-format json` 会在写第一个字节前缓存全部结果；默认 64 KiB 批量写，`--line-buffered` 或 TTY 时逐条 flush。
 
 **panic 收敛**：`catch_unwind` 无条件把主线程 unwind panic 转成 `runtime(1)` 结构化诊断；`--error-format json` 额外安装空 panic hook 保证 stderr 纯净。库直调 `run()` 同样收敛，但不继承进程级 hook。
 
@@ -98,7 +98,7 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 | 关注点 | 契约 |
 |---|---|
-| stdout | 只承载数据；`-O jsonl` 每行紧凑 JSON，`-O json` 单个数组，`-O text` 原样文本；`--list` 输出输入清单 JSONL |
+| stdout | 只承载数据；`--output-format jsonl` 每行紧凑 JSON，`--output-format json` 单个数组，`--output-format text` 原样文本；`--list` 输出输入清单 JSONL |
 | stderr | 每条诊断一行；`--error-format json` 时每行都是可解析 JSON；`--quiet` 只压**非结果影响** warning，错误必出，结果影响 warning（`category:"result_set"`）照出 |
 | 退出码 | `0` 成功（含零匹配）、`1` 运行期错误、`2` 参数/编译错误 |
 | 顺序 | 文件字典序串行；`--list` 顺序与实际处理顺序一致；多次调用字节级稳定 |
@@ -111,7 +111,7 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 |---|---|---|
 | `query` | 管道语法 / 阶段编译失败 | 2 |
 | `usage` | 参数非法或互斥 | 2 |
-| `eval` | 求值阶段失败 | 1 |
+| `eval` | 求值阶段失败；csv/tsv 的表格形状错误也在这里（`stage` 为 `csv` / `tsv`，立即停止整个运行） | 1 |
 | `runtime` | 运行期错误（含收敛后的 panic） | 1 |
 | `limit_exceeded` | 结果数触顶 | 1 |
 | `no_match` | `--require-match` 下没有任何结果（`--list` 清单为空同样适用） | 1 |
@@ -126,28 +126,28 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 ## 6. 输入与输出
 
-**格式**（`InputFormat`）：`auto` / `json` / `jsonl` / `yaml` / `toml` / `xml` / `html` / `text` / `csv` / `tsv`。`-f auto` 依赖扩展名；无扩展名的 JSONL 需显式 `-f jsonl`。`TextMode` 为 `lines`（默认）或 `raw`。
+**格式**（`InputFormat`）：`auto` / `json` / `jsonl` / `yaml` / `toml` / `xml` / `html` / `text` / `csv` / `tsv`。`--input-format auto` 依赖扩展名；无扩展名的 JSONL 需显式 `--input-format jsonl`。`TextMode` 为 `lines`（默认）或 `raw`。
 
 **编码**（`Encoding`）：`utf-8` / `utf-16le` / `utf-16be` / `gbk` / `gb18030` / `auto`。BOM 探测与非 UTF-8 转码在 `source.rs`；转码前原始字节受 `--max-input-size` 限制，转码后不再二次判拒以避免解码膨胀误伤。二进制输入默认跳过并告警，`--force-text` 可绕过。
 
 **输入发现**：路径参数支持文件、目录、glob 与 `-`；默认忽略表为 `.git` / `.hg` / `.svn` / `target` / `node_modules` / `.venv` / `__pycache__` / `.trae`；`--no-default-ignore` 关闭，`--exclude` 追加排除 glob，`--fuzzy` 做路径模糊过滤，`--max-depth` 限制递归深度，`--strict` 让首个文件错误即停。`--path-spec` 与位置参数互斥，且 `--max-depth` 在该模式下输出一条忽略告警。`--path-regex` 对归一化相对路径做后置正则过滤（可重复、全匹配，不剪枝）；`--root` 设定发现基准目录，位置参数与 `--path-spec` 共用；`--path-spec` 的结果可用 `--sort-by CAPTURE[:num]` 按捕获排序。发现的文件被 `--fuzzy`/`--path-regex` 全部滤掉时输出结果影响型告警 `no input files left after --fuzzy/--path-regex filtering`，不再静默退出。
 
-**输出**：三态 `OutputSink`；`-O json` 遇 `max_results` 触顶时 `abandon()` 保证不吐残缺数组；`--compact` 关闭 pretty printing。
+**输出**：`OutputSink` 承载五种格式；`--output-format json` 遇 `max_results` 触顶时 `abandon()` 保证不吐残缺数组；`--compact` 关闭 pretty printing。csv/tsv 是流式的：表头来自 `--csv-columns` 或首条记录的键，记录多出表头以外的键、或不是对象，就报 `Output` 错误并停止，绝不静默少一列。
 
 ## 7. 测试与门禁
 
-Rust 测试共 **216 项**：
+Rust 测试共 **241 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
-| `src/*` 内嵌单测 | 96 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
+| `src/*` 内嵌单测 | 111 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
 | `tests/agent.rs` | 27 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format、`--require-match`、warning 的 `path` |
-| `tests/cli.rs` | 51 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示、`--require-match`、尺寸上限边界、CSV/TSV 表头、重复 `--ns`、过滤组合、`--skip-incompatible`、多行正则 |
+| `tests/cli.rs` | 58 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示、`--require-match`、尺寸上限边界、CSV/TSV 表头、重复 `--ns`、过滤组合、`--skip-incompatible`、多行正则、csv/tsv 输出（表头、`--csv-columns`、多出的键即停、非对象）、`tostring()` 的旧名、旧参数名的指路报错 |
 | `tests/jq_compat.rs` | 7 | jq 兼容性：核心过滤、README 对照表里的支持与不支持清单、`from_entries` 的键名口径、`debug`/`stderr` 无输出 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |
 | `tests/pathspec.rs` | 11 | `--path-spec` CLI 端到端、`captures()` 注入、`--sort-by`、`--root` 锚定 |
 | `tests/pathspec_scenario.rs` | 8 | NativeHeap 12 夹具的 8 项场景断言 |
-| `tests/snapshot.rs` | 10 | 逐字节快照：stdout 与 stderr 同 `tests/snapshots/` 下提交的文件比较（`-O json` 排版与键序、`--with-source`、raw 与 `split()`、`--list`、结构化 warning、格式提示、`--require-match`、长帮助）；`UX_BLESS=1` 重新生成 |
+| `tests/snapshot.rs` | 13 | 逐字节快照：stdout 与 stderr 同 `tests/snapshots/` 下提交的文件比较（`--output-format json` 排版与键序、`--with-source`、raw 与 `split()`、`--list`、结构化 warning、格式提示、`--require-match`、csv/tsv 表格与表格形状诊断、长帮助）；`UX_BLESS=1` 重新生成 |
 
 工程门禁：
 
@@ -167,7 +167,7 @@ Rust 测试共 **216 项**：
 | A2 | 9 阶段共用单记录流与统一 `Item` | 组合能力来自管道，而非子命令矩阵 |
 | A3 | 结构化诊断 + 0/1/2 退出码 | Agent / CI 可基于 `code` 分支重试，不解析人类文案 |
 | A4 | `catch_unwind` 无条件收敛 + JSON 模式空 panic hook | 进程级保证 stderr 纯净与退出码稳定 |
-| A5 | 限制触顶即停，`-O json` 失败时 `abandon()` | 不输出误导性的部分聚合 |
+| A5 | 限制触顶即停，`--output-format json` 失败时 `abandon()` | 不输出误导性的部分聚合 |
 | A6 | 非 UTF-8 转码前按原始字节限流 | 避免无界 `read_to_end` 与解码膨胀二次误拒 |
 | A7 | `--list` 与正常运行共用 `validate()` | 预演与实跑看到同一套输入集与错误 |
 | A8 | MSRV 固定 1.88，两份 lock 全 `--locked` | 可复现构建，MSRV 由 CI 独立把关 |

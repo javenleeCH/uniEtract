@@ -137,10 +137,10 @@ impl<'reader> InputSource<'reader> {
             (reader, sniff)
         };
 
-        let format = if cli.format == InputFormat::Auto {
+        let format = if cli.input_format == InputFormat::Auto {
             detect_format(path.as_ref().map(|path| path.as_path()), &sniff)
         } else {
-            cli.format
+            cli.input_format
         };
 
         // Transcoded bytes are already bounded by --max-input-size before
@@ -350,7 +350,7 @@ mod tests {
         // empty file now warns; empty stdin does not (a closed pipe is
         // normal, a lost file is not).
         let path = Some(Arc::new(PathBuf::from("data/empty.txt")));
-        let cli = cli(&["ux", "-e", "text()"]);
+        let cli = cli(&["ux", "-e", "tostring()"]);
 
         let mut stderr = Vec::new();
         {
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn strips_utf8_bom() {
-        let (_, content) = open(b"\xEF\xBB\xBF{\"a\":1}", &["ux", "-e", "text()"]);
+        let (_, content) = open(b"\xEF\xBB\xBF{\"a\":1}", &["ux", "-e", "tostring()"]);
         assert_eq!(content, br#"{"a":1}"#);
     }
 
@@ -422,13 +422,13 @@ mod tests {
         for byte in "hello".encode_utf16().flat_map(|unit| unit.to_le_bytes()) {
             bytes.push(byte);
         }
-        let (_, content) = open(&bytes, &["ux", "-e", "text()", "--encoding", "auto"]);
+        let (_, content) = open(&bytes, &["ux", "-e", "tostring()", "--encoding", "auto"]);
         assert_eq!(String::from_utf8(content).unwrap(), "hello");
     }
 
     #[test]
     fn utf8_with_nul_is_binary() {
-        let cli = cli(&["ux", "-e", "text()"]);
+        let cli = cli(&["ux", "-e", "tostring()"]);
         let mut stderr = Vec::new();
         let opened = {
             let mut reporter = Reporter::new(&mut stderr, ErrorFormat::Text, false);
@@ -456,7 +456,7 @@ mod tests {
         let cli = cli(&[
             "ux",
             "-e",
-            "text()",
+            "tostring()",
             "--encoding",
             "utf-16le",
             "--max-input-size",
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn quiet_suppresses_encoding_warning() {
         let bytes = [0xD6, 0xD0, 0xCE, 0xC4];
-        let cli = cli(&["ux", "-e", "text()", "--encoding", "auto"]);
+        let cli = cli(&["ux", "-e", "tostring()", "--encoding", "auto"]);
         let mut stderr = Vec::new();
         {
             let mut reporter = Reporter::new(&mut stderr, ErrorFormat::Text, true);
@@ -503,7 +503,7 @@ mod tests {
     fn auto_falls_back_to_gb18030() {
         // GBK bytes for "中文".
         let bytes = [0xD6, 0xD0, 0xCE, 0xC4];
-        let (_, content) = open(&bytes, &["ux", "-e", "text()", "--encoding", "auto"]);
+        let (_, content) = open(&bytes, &["ux", "-e", "tostring()", "--encoding", "auto"]);
         assert_eq!(String::from_utf8(content).unwrap(), "中文");
     }
 

@@ -109,7 +109,7 @@ impl CompiledStage {
             Self::Jq(_) => "jq".to_owned(),
             Self::XPath(_) => "xpath".to_owned(),
             Self::Regex(_) => "re".to_owned(),
-            Self::Text => "text".to_owned(),
+            Self::Text => "tostring".to_owned(),
             Self::Attr(name) => format!("attr({name})"),
             Self::Slurp => "slurp".to_owned(),
             Self::Split(_) => "split".to_owned(),

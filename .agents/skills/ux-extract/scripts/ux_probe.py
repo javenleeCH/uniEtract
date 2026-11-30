@@ -92,7 +92,7 @@ def main():
 
     code, stdout, stderr = run(
         exe,
-        ["--error-format", "json", "-f", "jsonl", "-O", "text", "-e", "jq(.id)"],
+        ["--error-format", "json", "--input-format", "jsonl", "--output-format", "text", "-e", "jq(.id)"],
         b'{"id":1}\n',
     )
     report["contract"] = {

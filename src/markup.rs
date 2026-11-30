@@ -109,7 +109,7 @@ mod tests {
             r#"xpath("//svg:circle") | attr("id")"#,
         );
         assert_eq!(ids, vec!["dot"]);
-        let script = extract(html, InputFormat::Html, r#"xpath("//script") | text()"#);
+        let script = extract(html, InputFormat::Html, r#"xpath("//script") | tostring()"#);
         assert_eq!(script, vec!["if (a < b) { x(); }"]);
     }
 

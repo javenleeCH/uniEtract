@@ -32,8 +32,8 @@ fn error_format_json_reports_usage_errors_as_one_object() {
     let assert = ux()
         .args([
             "-e",
-            "text()",
-            "-O",
+            "tostring()",
+            "--output-format",
             "text",
             "--with-source",
             "--error-format",
@@ -58,7 +58,14 @@ fn error_format_json_reports_usage_errors_as_one_object() {
 #[test]
 fn error_format_json_reports_compile_and_runtime_errors() {
     let compile = ux()
-        .args(["-e", "jq(. |", "-f", "json", "--error-format", "json"])
+        .args([
+            "-e",
+            "jq(. |",
+            "--input-format",
+            "json",
+            "--error-format",
+            "json",
+        ])
         .write_stdin("{}")
         .assert()
         .code(2)
@@ -69,7 +76,14 @@ fn error_format_json_reports_compile_and_runtime_errors() {
     assert_eq!(diagnostic[0]["exit_code"], 2);
 
     let runtime = ux()
-        .args(["-f", "xml", "-e", "text()", "--error-format", "json"])
+        .args([
+            "--input-format",
+            "xml",
+            "-e",
+            "tostring()",
+            "--error-format",
+            "json",
+        ])
         .write_stdin("<root><broken></root>")
         .assert()
         .code(1)
@@ -90,7 +104,7 @@ fn error_format_json_reports_compile_and_runtime_errors() {
 fn eval_diagnostics_carry_stage_and_origin() {
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "json",
             "-e",
             r#"jq(error("boom"))"#,
@@ -115,7 +129,7 @@ fn eval_diagnostics_carry_stage_and_origin() {
 fn json_error_format_keeps_stdout_parseable() {
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "jsonl",
             "-e",
             "jq(.)",
@@ -141,10 +155,17 @@ fn json_error_format_keeps_stdout_parseable() {
 #[test]
 fn quiet_suppresses_warnings_but_never_errors() {
     // Informational warnings (not result-affecting) stay suppressed by --quiet.
-    // `--compact` with `-O text` triggers such a warning, and stdin avoids any
+    // `--compact` with `--output-format text` triggers such a warning, and stdin avoids any
     // file-open errors.
     let suppressible = ux()
-        .args(["-e", "text()", "-O", "text", "--compact", "--quiet"])
+        .args([
+            "-e",
+            "tostring()",
+            "--output-format",
+            "text",
+            "--compact",
+            "--quiet",
+        ])
         .write_stdin("null")
         .assert()
         .success()
@@ -163,7 +184,7 @@ fn quiet_suppresses_warnings_but_never_errors() {
     let result_set = ux()
         .args([
             "-e",
-            "text()",
+            "tostring()",
             "--quiet",
             "--error-format",
             "json",
@@ -188,7 +209,7 @@ fn quiet_suppresses_warnings_but_never_errors() {
     let failure = ux()
         .args([
             "-e",
-            "text()",
+            "tostring()",
             "--exclude",
             "[",
             "--quiet",
@@ -209,7 +230,7 @@ fn warnings_are_structured_when_error_format_is_json() {
     let dir = tempdir().unwrap();
     let pattern = format!("{}/*.none", dir.path().to_str().unwrap());
     let output = ux()
-        .args(["-e", "text()", "--error-format", "json", &pattern])
+        .args(["-e", "tostring()", "--error-format", "json", &pattern])
         .assert()
         .success()
         .get_output()
@@ -316,9 +337,14 @@ fn list_appends_an_extension_derived_format_hint() {
         .unwrap();
     assert!(c.get("format").is_none(), "{c}");
 
-    // Explicit -f overrides the hint for every entry.
+    // Explicit --input-format overrides the hint for every entry.
     let forced = ux()
-        .args(["--list", "-f", "text", dir.path().to_str().unwrap()])
+        .args([
+            "--list",
+            "--input-format",
+            "text",
+            dir.path().to_str().unwrap(),
+        ])
         .assert()
         .success()
         .get_output()
@@ -383,7 +409,7 @@ fn help_documents_the_agent_contract() {
 fn unbound_xpath_prefix_is_a_query_error_not_a_panic() {
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "xml",
             "-e",
             r#"xpath("//x:book")"#,
@@ -410,9 +436,9 @@ fn namespace_binding_matches_by_uri() {
     ux().args([
         "--ns",
         "b=urn:books",
-        "-f",
+        "--input-format",
         "xml",
-        "-O",
+        "--output-format",
         "text",
         "-e",
         r#"xpath("//b:book") | attr("sku")"#,
@@ -432,9 +458,9 @@ fn max_results_stops_immediately_across_files() {
     fs::write(&second, "3\n4\n").unwrap();
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "jsonl",
-            "-O",
+            "--output-format",
             "text",
             "--max-results",
             "1",
@@ -459,9 +485,9 @@ fn max_results_stops_immediately_across_files() {
 fn max_results_never_emits_a_partial_json_aggregate() {
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "jsonl",
-            "-O",
+            "--output-format",
             "json",
             "--max-results",
             "1",
@@ -476,7 +502,7 @@ fn max_results_never_emits_a_partial_json_aggregate() {
     assert!(output.stdout.is_empty());
     let limited = ux()
         .args([
-            "-f",
+            "--input-format",
             "jsonl",
             "--max-results",
             "1",
@@ -510,10 +536,10 @@ fn transcoded_input_respects_max_input_size_before_decoding() {
             "utf-16le",
             "--max-input-size",
             "4",
-            "-f",
+            "--input-format",
             "text",
             "-e",
-            "text()",
+            "tostring()",
             path.to_str().unwrap(),
         ])
         .assert()
@@ -527,7 +553,14 @@ fn transcoded_input_respects_max_input_size_before_decoding() {
 #[test]
 fn zero_matches_is_success_with_clean_stderr() {
     let output = ux()
-        .args(["-f", "text", "-O", "text", "-e", r#"re(r"ZZZ")"#])
+        .args([
+            "--input-format",
+            "text",
+            "--output-format",
+            "text",
+            "-e",
+            r#"re(r"ZZZ")"#,
+        ])
         .write_stdin("abc\n")
         .assert()
         .success()
@@ -546,9 +579,9 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
 
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "text",
-            "-O",
+            "--output-format",
             "text",
             "-e",
             r#"re(r"ZZZ")"#,
@@ -569,9 +602,9 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
     // The summary is result-affecting, so it survives --quiet (still exit 0).
     let quiet = ux()
         .args([
-            "-f",
+            "--input-format",
             "text",
-            "-O",
+            "--output-format",
             "text",
             "--quiet",
             "--error-format",
@@ -594,9 +627,9 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
     fs::write(dir.path().join("b.txt"), "def\n").unwrap();
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "text",
-            "-O",
+            "--output-format",
             "text",
             "-e",
             r#"re(r"ZZZ")"#,
@@ -621,9 +654,9 @@ fn require_match_turns_an_empty_result_into_exit_one() {
     // warning and is the only diagnostic.
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "text",
-            "-O",
+            "--output-format",
             "text",
             "-e",
             r#"re(r"ZZZ")"#,
@@ -651,9 +684,9 @@ fn require_match_turns_an_empty_result_into_exit_one() {
     // An empty stdin is the shape an upstream leaves when it wrote nothing.
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "jsonl",
-            "-O",
+            "--output-format",
             "text",
             "-e",
             "jq(.n)",
@@ -674,9 +707,9 @@ fn require_match_turns_an_empty_result_into_exit_one() {
     // A run that produced results is unaffected.
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "jsonl",
-            "-O",
+            "--output-format",
             "text",
             "-e",
             "jq(.n)",
@@ -712,7 +745,7 @@ fn require_match_covers_empty_inventories() {
     let output = ux()
         .args([
             "-e",
-            "text()",
+            "tostring()",
             "--require-match",
             "--error-format",
             "json",
@@ -740,12 +773,12 @@ fn input_warnings_carry_a_structured_path() {
     // A file: forward slashes, so it joins --list and source.path.
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "text",
-            "-O",
+            "--output-format",
             "text",
             "-e",
-            "text()",
+            "tostring()",
             "--error-format",
             "json",
             dir.path().to_str().unwrap(),
@@ -768,7 +801,7 @@ fn input_warnings_carry_a_structured_path() {
     // stdin: an explicit null rather than a missing key.
     let mut command = ux();
     command.args([
-        "-f",
+        "--input-format",
         "text",
         "--text-mode",
         "raw",
@@ -777,7 +810,7 @@ fn input_warnings_carry_a_structured_path() {
         "--error-format",
         "json",
         "-e",
-        "text()",
+        "tostring()",
     ]);
     command.write_stdin(vec![0xD6, 0xD0, 0xCE, 0xC4]);
     let output = command.assert().success().get_output().clone();
@@ -796,7 +829,7 @@ fn input_warnings_carry_a_structured_path() {
     // A warning that is not about one input has no path key at all.
     let pattern = format!("{}/*.none", dir.path().to_str().unwrap());
     let output = ux()
-        .args(["-e", "text()", "--error-format", "json", &pattern])
+        .args(["-e", "tostring()", "--error-format", "json", &pattern])
         .assert()
         .success()
         .get_output()
@@ -820,7 +853,7 @@ fn version_is_discoverable() {
 #[test]
 fn no_stdin_rejects_implicit_stdin() {
     let output = ux()
-        .args(["-e", "text()", "--no-stdin", "--error-format", "json"])
+        .args(["-e", "tostring()", "--no-stdin", "--error-format", "json"])
         .assert()
         .code(2)
         .get_output()
@@ -852,9 +885,9 @@ fn failed_json_run_does_not_emit_partial_array() {
     fs::write(&bad, "{oops").unwrap();
     let output = ux()
         .args([
-            "-f",
+            "--input-format",
             "json",
-            "-O",
+            "--output-format",
             "json",
             "-e",
             "jq(.)",
@@ -896,8 +929,8 @@ fn list_is_byte_stable_and_error_codes_are_stable() {
         let output = ux()
             .args([
                 "-e",
-                "text()",
-                "-O",
+                "tostring()",
+                "--output-format",
                 "text",
                 "--with-source",
                 "--error-format",

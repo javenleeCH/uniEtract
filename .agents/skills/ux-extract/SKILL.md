@@ -45,13 +45,15 @@ Add `--error-format json` so every stderr line is a parseable object. Add `--qui
 
 ### 5. Interpret the result
 
-Read `code` and `exit_code` from stderr, not human wording. Use the decision table in `references/cli-contract.md` when stdout is empty. On `usage` or `query`, fix arguments or pipeline syntax; on `runtime`, `io` or `eval`, inspect the data; on `limit_exceeded`, raise `--max-results` or narrow the input.
+Read `code` and `exit_code` from stderr, not human wording. Use the decision table in `references/cli-contract.md` when stdout is empty. On `usage` or `query`, fix arguments or pipeline syntax; on `runtime`, `io` or `eval`, inspect the data; on `limit_exceeded`, raise `--max-results` or narrow the input. An `eval` with `stage` `csv` or `tsv` means a record could not become a table row: shape the records with `jq({column: .})`, or fix the columns with `--csv-columns`.
 
 ## Hard rules
 
-- Keep stdout as pure data. Do not combine `--with-source` with `-O text` (mutually exclusive, `Usage(2)`).
-- Specify `-f` explicitly for extension-less JSONL, YAML, TOML, CSV/TSV; `-f auto` misdetects extension-less JSONL.
-- Use `-O jsonl` for large inputs; `-O json` and `slurp()` buffer everything before the first byte.
+- Keep stdout as pure data. Do not combine `--with-source` with `--output-format text`, `csv` or `tsv` (mutually exclusive, `Usage(2)`).
+- Write the flags out in full: `--input-format` and `--output-format` have no short names. The old `-f` / `-O` are gone (exit 2 with the new spelling in the message), and the stage is `tostring()`; the old stage name `text()` still parses but appears nowhere in the docs, `--help` or diagnostics.
+- For a table use `--output-format csv` or `tsv`: one row per object, nothing else can become a row. Pass `--csv-columns a,b,c` whenever the column order matters or the records may not all carry the same keys; without it the header is the first record's keys, and a record with any other key stops the whole run with `eval`, `stage: csv` (never a silently missing column).
+- Specify `--input-format` explicitly for extension-less JSONL, YAML, TOML, CSV/TSV; `--input-format auto` misdetects extension-less JSONL.
+- Use `--output-format jsonl` for large inputs; `--output-format json` and `slurp()` buffer everything before the first byte.
 - Add `--line-buffered` when a long-lived pipe needs output before EOF.
 - Treat `--max-results` as a hard error (exit 1), not a silent truncation.
 - Bind XPath prefixes with `--ns PREFIX=URI`; unbound prefixes fail at compile time with `Query(2)`.
@@ -102,8 +104,9 @@ python <skill-directory>/scripts/ux_feedback.py report --kind bug `
 
 ## Troubleshooting
 
-- Zero matches with exit 0: re-run `ux --list`, check `-f`, and check HTML implicit `tbody` and lowercase tag names. A `empty file (no records)` warning means a 0-byte file was opened (reconcile as empty, not missing); nested named groups in `re:` fragments join captures since 0.4.0.
+- Zero matches with exit 0: re-run `ux --list`, check `--input-format`, and check HTML implicit `tbody` and lowercase tag names. A `empty file (no records)` warning means a 0-byte file was opened (reconcile as empty, not missing); nested named groups in `re:` fragments join captures since 0.4.0.
 - `Usage(2)` before any file opens: validate `--path-spec` placeholders and argument combinations.
 - `query` / `Query(2)`: check stage names, raw-string delimiters and XPath prefix bindings.
 - Warning `assumed GB18030`: pass an explicit `--encoding` for deterministic transcoding.
-- `rc=1` with partial jsonl output: non-strict mode continues after a file error; inspect the last diagnostic and add `--strict` if partial results are unacceptable.
+- `rc=1` with partial jsonl output: non-strict mode continues after a file error; inspect the last diagnostic and add `--strict` if partial results are unacceptable. csv/tsv table errors and `--max-results` already stop the whole run on their own.
+- `exit 2` saying a spelling "was removed": the command predates the rename. Use the `--input-format` / `--output-format` spelling given in the message.
