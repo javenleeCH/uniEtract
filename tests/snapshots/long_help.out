@@ -64,7 +64,7 @@ Options:
           Skip files whose source type cannot feed the first pipeline stage
 
       --with-source
-          Wrap each output value with its source location
+          Wrap each output value with its source location; with csv/tsv, put source_path, source_line and source_record columns in front of every row
 
       --strict
           Stop at the first file error instead of processing remaining files
@@ -157,6 +157,8 @@ INPUT / OUTPUT
   the other formats stream.
   csv/tsv take one row per object. The header is the first record's keys, or
   --csv-columns; a record with a key outside the header stops the run (eval, 1).
+  --with-source adds source_path/source_line/source_record columns in front
+  of them (and source_captures with --path-spec).
 
 AGENT CONTRACT
   stdout   data only; --list writes a JSONL inventory of the inputs instead

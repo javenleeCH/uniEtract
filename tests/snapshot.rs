@@ -197,6 +197,29 @@ snapshot! {
         stdin: "",
         code: 1,
     },
+    csv_with_source => Case {
+        name: "csv_with_source",
+        files: &[
+            ("a.jsonl", "{\"n\":1}\n{\"n\":2}\n"),
+            ("b.jsonl", "{\"n\":3}\n"),
+        ],
+        // --with-source puts source_path, source_line and source_record in
+        // front of the data columns; the path is the one given on the command
+        // line, with forward slashes.
+        args: &[
+            "--input-format",
+            "jsonl",
+            "--output-format",
+            "csv",
+            "--with-source",
+            "-e",
+            "jq({n})",
+            "a.jsonl",
+            "b.jsonl",
+        ],
+        stdin: "",
+        code: 0,
+    },
     long_help => Case {
         name: "long_help",
         files: &[],

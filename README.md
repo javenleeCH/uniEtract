@@ -133,7 +133,7 @@ DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负
 - 编码：`--encoding utf-8|utf-16le|utf-16be|gbk|gb18030|auto`。BOM 会被剥离；`auto` 回退 GB18030 时会在 stderr 说明。UTF-16 不会被误判为二进制。转码前的原始字节也受 `--max-input-size` 约束，解码后不再二次套用同一上限。
 - 路径：文件、目录（递归）、glob、`-`（stdin）。目录默认忽略 `.git`/`target`/`node_modules` 等；`--exclude GLOB`、`--no-default-ignore`、`--max-depth` 控制范围；`--fuzzy QUERY` 是后置过滤，不做目录剪枝。`--list`（别名 `--dry-run`）只输出待处理清单而不读文件；`--no-stdin` 显式拒绝 stdin。输出顺序按相对路径字典序，处理永远串行。`--list` 清单每行带 `type` / `path`（及 `--path-spec` 的 `captures`），并追加 `format`（仅当格式可从 `--input-format` 或扩展名确定；内容无关提示，未知扩展名省略该字段）。
 - 输出：`--output-format jsonl`（默认，每行紧凑 JSON）、`--output-format text`（原样文本）、`--output-format json`（聚合成数组，默认缩进 2 空格，`--compact` 关闭）、`--output-format csv` / `tsv`（一个对象一行，见下面的「CSV / TSV 输出」）。换行恒为 LF。对象键一律按字典序输出，不是输入顺序。
-- `--with-source` 包成 `{value, source:{path,line,record}}`；与 `--output-format text`、`csv`、`tsv` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符（Windows 上也如此），两份输出可直接对账。
+- `--with-source` 在 JSON 输出下把每条结果包成 `{value, source:{path,line,record}}`；在 CSV/TSV 下变成每行最前面的几列来源列（见下面的「CSV / TSV 输出」）。它与 `--output-format text` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符（Windows 上也如此），两份输出可直接对账。
 - 体积：`--max-input-size`（整文档格式）、`--max-record-size`（单行/单记录/切分片段）。`0` 表示不限。上限按字节计，恰好等于上限时通过。CSV/TSV 的记录大小只计各字段内容的字节：字段间的分隔符、包裹字段的引号、记录结尾的换行不计；引号内部（属于字段内容）的换行照常计入。
 - 结果：`--max-results N` 在第 N+1 条时报错退出 1，立即终止且不输出残缺聚合，不静默截断。
 - 诊断：`--error-format text|json`（默认 text）控制 stderr 编码；`--quiet`（别名 `--silent`）压制**非结果影响**的 warning，错误始终输出。改变结果集的 warning（`no input files matched` / `binary input skipped` / `incompatible` / `empty file` / `processed ... 0 results` 等）**不受 `--quiet` 压制**，JSON 模式带 `"category":"result_set"`。
@@ -157,11 +157,13 @@ ux --output-format csv --csv-columns id,name -e 'jq(.users[])' sample/basic/user
 | Excel | 无 BOM 的 UTF-8 在 Excel 里双击打开会把中文读成乱码，请用「数据 → 从文本/CSV」导入；pandas 不受影响 |
 | 流式 | 逐行写出，和 `jsonl` 一样，不像 `--output-format json` 那样先缓存全部结果 |
 | 空结果 | 没给 `--csv-columns` 时什么都不输出，因为表头无从得知；给了则只输出表头，下游读到一张空表 |
-| 来源 | 与 `--with-source` 互斥（`Usage(2)`），和 `--output-format text` 一样 |
+| 来源 | 加 `--with-source` 后，每行最前面多出 `source_path`、`source_line`、`source_record` 三列，顺序固定；用了 `--path-spec` 再加一列 `source_captures`（紧凑 JSON）。路径用正斜杠，stdin 的路径留空，`--text-mode raw` 下行号留空 |
 
 多出表头以外的键时，`ux` 不会静默少一列。它输出一条 `eval` 诊断（`stage` 为 `csv` 或 `tsv`，带出错记录的 `path` / `line` / `record`），然后**立即停止整个运行**，不管有没有 `--strict`：出错前已经写出的行保留，之后的输入不再读取，退出码是 1。
 
 列的顺序只能通过 `--csv-columns` 控制。对象的键到达输出端时已经按字典序排好，所以不指定列时表头就是字典序。
+
+来源列由 `--with-source` 自动添加，`--csv-columns` 只管数据列：列表里出现 `source_` 开头的名字是 `Usage(2)`。数据里如果有和来源列同名的键（比如记录本身带 `source_path`），会按表格形状错误报错并停止，提示先用 `jq` 改掉这个键名。
 
 ### `--path-spec`：结构化路径匹配
 

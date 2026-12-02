@@ -29,7 +29,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `--quiet`, `--silent` | 只压**非结果影响** warning，错误照常输出；结果影响 warning（跳文件/空文件/没命中/零匹配）照出，JSON 带 `"category":"result_set"` |
 | `--require-match` | 没有任何结果时退出 1（`code: no_match`），不区分原因；`--list` 清单为空同样退出 1。输入来自管道、或空结果必须算失败时使用 |
 | `--no-stdin` | 完全拒绝 stdin（隐式或 `-`），CI / agent 必加 |
-| `--with-source` | 输出 `{value, source:{path,line,record,captures}}`；与 `--output-format text`、`csv`、`tsv` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符，可直接对账 |
+| `--with-source` | JSON 输出下是 `{value, source:{path,line,record,captures}}`；csv/tsv 下改为在每行最前面加 `source_path`、`source_line`、`source_record` 三列（`--path-spec` 下再加 `source_captures`）。与 `--output-format text` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符，可直接对账 |
 | `--fuzzy QUERY` | 对归一化相对路径做后置模糊过滤（不做目录剪枝） |
 | `--exclude GLOB` | 追加排除 glob，可重复 |
 | `--no-default-ignore` | 关闭默认忽略表（`.git`、`.hg`、`.svn`、`target`、`node_modules`、`.venv`、`__pycache__`、`.trae`） |
@@ -67,6 +67,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 - `--output-format csv` / `tsv`：一个对象一行，逐行流式输出。只有对象能成行，其余类型报错并提示用 `jq({column: .})` 整形。单元格：字符串原样、数字保精度、`null` 与缺失留空、数组/对象为紧凑 JSON；按 RFC 4180 转义，LF 行尾，无 BOM（Excel 请走「从文本/CSV」导入）。
 - csv/tsv 的表头：给了 `--csv-columns` 就按它来（此时零结果也输出表头）；没给则取首条记录的键，按字典序（此时零结果不输出任何内容）。
 - csv/tsv 遇到多出表头以外的键、或不能成行的值，会输出 `code: eval`、`stage: csv|tsv` 的诊断并**立即停止整个运行**，不论 `--strict`。已写出的行保留，退出 1。宁可失败，不静默少一列。
+- csv/tsv 加 `--with-source`：每行最前面自动加 `source_path`（正斜杠；stdin 留空）、`source_line`（`--text-mode raw` 下留空）、`source_record`，用了 `--path-spec` 再加 `source_captures`（紧凑 JSON）。这几列顺序固定，`--csv-columns` 只能列数据列，出现 `source_` 开头的名字是 `Usage(2)`；记录里有同名的键会按表格形状错误停止。
 - `--output-format json` 与 `slurp()` 会在写第一个字节前缓存全部结果；`--with-source` 叠加 `slurp()` 只保留第一条来源，同用时有一条 warning 提醒。
 - 文件按归一化相对路径字典序串行处理；`--list` 顺序与实际处理顺序一致，多次调用字节级稳定。
 

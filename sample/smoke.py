@@ -215,9 +215,11 @@ CASES = [
     case("cli/csv-non-object-is-an-error",
          ["--output-format", "csv", "-e", "jq(.n)", S + "basic/events.jsonl"],
          rc=1, stdout="", stderr_contains="csv output needs an object, got a number"),
-    case("cli/with-source-csv-conflict",
-         ["--output-format", "csv", "--with-source", "-e", "jq(.)", S + "basic/events.jsonl"],
-         rc=2, stdout="", stderr_contains="mutually exclusive"),
+    case("cli/csv-with-source",
+         ["--output-format", "csv", "--with-source", "-e", "jq({n})", S + "basic/events.jsonl"],
+         stdout="source_path,source_line,source_record,n\n"
+                "sample/basic/events.jsonl,1,1,1\nsample/basic/events.jsonl,2,2,2\n"
+                "sample/basic/events.jsonl,3,3,3\n"),
     case("cli/retired-flags-point-forward",
          ["-f", "jsonl", "-e", "jq(.)", S + "basic/events.jsonl"],
          rc=2, stdout="", stderr_contains=["was removed", "--input-format"]),

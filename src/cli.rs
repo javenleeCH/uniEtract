@@ -33,6 +33,8 @@ INPUT / OUTPUT
   the other formats stream.
   csv/tsv take one row per object. The header is the first record's keys, or
   --csv-columns; a record with a key outside the header stops the run (eval, 1).
+  --with-source adds source_path/source_line/source_record columns in front
+  of them (and source_captures with --path-spec).
 
 AGENT CONTRACT
   stdout   data only; --list writes a JSONL inventory of the inputs instead
@@ -182,7 +184,8 @@ pub struct Cli {
     #[arg(long)]
     pub skip_incompatible: bool,
 
-    /// Wrap each output value with its source location
+    /// Wrap each output value with its source location; with csv/tsv, put
+    /// source_path, source_line and source_record columns in front of every row
     #[arg(long)]
     pub with_source: bool,
 
@@ -315,18 +318,32 @@ impl Cli {
         if self.list || self.completions.is_some() {
             return Ok(());
         }
-        // --with-source wraps each value in an object; the formats that print
-        // a bare value (text) or a table row (csv/tsv) cannot carry it.
-        if self.with_source && !matches!(self.output_format, OutputMode::Jsonl | OutputMode::Json) {
-            return Err(AppError::Usage(format!(
-                "--with-source and --output-format {} are mutually exclusive; use --output-format jsonl or json to carry source metadata",
-                self.output_format.as_str()
-            )));
+        // --with-source wraps each value in an object, or puts source columns
+        // in front of a table row; only `text` prints a bare value and cannot
+        // carry it.
+        if self.with_source && self.output_format == OutputMode::Text {
+            return Err(AppError::Usage(
+                "--with-source and --output-format text are mutually exclusive; use --output-format jsonl, json, csv or tsv to carry source metadata"
+                    .to_owned(),
+            ));
         }
         if self.csv_columns.is_some() && !self.output_format.is_table() {
             return Err(AppError::Usage(
                 "--csv-columns needs --output-format csv or tsv".to_owned(),
             ));
+        }
+        // --with-source adds the source columns itself, in a fixed position in
+        // front of the data columns; --csv-columns may name data columns only.
+        if self.with_source
+            && let Some(columns) = &self.csv_columns
+            && let Some(column) = columns
+                .0
+                .iter()
+                .find(|column| column.starts_with("source_"))
+        {
+            return Err(AppError::Usage(format!(
+                "--csv-columns lists `{column}`, but --with-source adds the source columns itself, in front of the data columns; list data columns only"
+            )));
         }
         if self
             .paths
@@ -850,21 +867,21 @@ mod tests {
 
     #[test]
     fn with_source_needs_a_format_that_can_carry_it() {
-        for mode in ["text", "csv", "tsv"] {
-            let cli = parse(&[
-                "ux",
-                "--output-format",
-                mode,
-                "--with-source",
-                "-e",
-                "tostring()",
-            ]);
-            let error = cli.validate().unwrap_err();
-            assert_eq!(error.exit_code(), 2, "{mode}");
-            assert!(error.to_string().contains("mutually exclusive"), "{error}");
-            assert!(error.to_string().contains(mode), "{error}");
-        }
-        for mode in ["jsonl", "json"] {
+        // Only text prints a bare value: the JSON formats wrap the value, the
+        // table formats put source columns in front of every row.
+        let cli = parse(&[
+            "ux",
+            "--output-format",
+            "text",
+            "--with-source",
+            "-e",
+            "tostring()",
+        ]);
+        let error = cli.validate().unwrap_err();
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("mutually exclusive"), "{error}");
+
+        for mode in ["jsonl", "json", "csv", "tsv"] {
             assert!(
                 parse(&[
                     "ux",
@@ -879,6 +896,45 @@ mod tests {
                 "{mode}"
             );
         }
+    }
+
+    #[test]
+    fn csv_columns_may_not_name_source_columns() {
+        // With --with-source the source columns are fixed and come first.
+        for column in ["source_path", "source_custom"] {
+            let cli = parse(&[
+                "ux",
+                "--output-format",
+                "csv",
+                "--with-source",
+                "--csv-columns",
+                column,
+                "-e",
+                "tostring()",
+            ]);
+            let error = cli.validate().unwrap_err();
+            assert_eq!(error.exit_code(), 2, "{column}");
+            assert!(
+                error
+                    .to_string()
+                    .contains("--with-source adds the source columns"),
+                "{error}"
+            );
+        }
+        // Without --with-source such a name is an ordinary data column.
+        assert!(
+            parse(&[
+                "ux",
+                "--output-format",
+                "csv",
+                "--csv-columns",
+                "source_id,name",
+                "-e",
+                "tostring()"
+            ])
+            .validate()
+            .is_ok()
+        );
     }
 
     #[test]

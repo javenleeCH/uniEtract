@@ -49,9 +49,9 @@ Read `code` and `exit_code` from stderr, not human wording. Use the decision tab
 
 ## Hard rules
 
-- Keep stdout as pure data. Do not combine `--with-source` with `--output-format text`, `csv` or `tsv` (mutually exclusive, `Usage(2)`).
+- Keep stdout as pure data. Do not combine `--with-source` with `--output-format text` (mutually exclusive, `Usage(2)`). With csv/tsv, `--with-source` adds `source_path`, `source_line` and `source_record` columns in front of the data columns (`source_captures` as well under `--path-spec`), so keep data keys from using those names.
 - Write the flags out in full: `--input-format` and `--output-format` have no short names. The old `-f` / `-O` are gone (exit 2 with the new spelling in the message), and the stage is `tostring()`; the old stage name `text()` still parses but appears nowhere in the docs, `--help` or diagnostics.
-- For a table use `--output-format csv` or `tsv`: one row per object, nothing else can become a row. Pass `--csv-columns a,b,c` whenever the column order matters or the records may not all carry the same keys; without it the header is the first record's keys, and a record with any other key stops the whole run with `eval`, `stage: csv` (never a silently missing column).
+- For a table use `--output-format csv` or `tsv`: one row per object, nothing else can become a row. Pass `--csv-columns a,b,c` whenever the column order matters or the records may not all carry the same keys (data columns only; never a `source_` column); without it the header is the first record's keys, and a record with any other key stops the whole run with `eval`, `stage: csv` (never a silently missing column).
 - Specify `--input-format` explicitly for extension-less JSONL, YAML, TOML, CSV/TSV; `--input-format auto` misdetects extension-less JSONL.
 - Use `--output-format jsonl` for large inputs; `--output-format json` and `slurp()` buffer everything before the first byte.
 - Add `--line-buffered` when a long-lived pipe needs output before EOF.

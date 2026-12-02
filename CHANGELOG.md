@@ -18,7 +18,7 @@
   - 单元格：字符串原样，数字保留精度，`true` / `false` 原样，`null` 与缺失留空，数组与对象写成紧凑 JSON 文本。
   - 转义：RFC 4180，字段含分隔符、引号、CR 或 LF 时加引号，内部的引号写两遍；行尾恒为 LF；UTF-8，无 BOM。Excel 双击打开会把中文读成乱码，需要走「从文本/CSV」导入，pandas 不受影响。
   - 空结果：给了 `--csv-columns` 仍输出表头，下游读到一张空表；没给则什么都不输出。
-  - 与 `--with-source` 互斥（`Usage(2)`），与 `--output-format text` 同一条规则。
+  - 来源：加 `--with-source` 后，每行最前面自动加 `source_path`（正斜杠；stdin 留空）、`source_line`（`--text-mode raw` 下留空）、`source_record` 三列，用了 `--path-spec` 再加一列 `source_captures`（紧凑 JSON）。顺序固定，`--csv-columns` 只能列数据列（出现 `source_` 开头的名字是 `Usage(2)`）；记录里有和来源列同名的键，按表格形状错误报错并停止。
 - **新增（表格形状错误立即停止）**：记录不是对象、或多出表头以外的键时，输出 `code: eval`、`stage: csv` 或 `tsv` 的诊断（带出错记录的 `path` / `line` / `record`），并**立即停止整个运行**，不论是否加了 `--strict`：出错前已经写出的行保留，之后的输入不再读取，退出 1。静默少一列被明确排除在外。
 - **新增（`--csv-columns`）**：逗号分隔的列名列表，只对 `--output-format csv` / `tsv` 有效；空列名和重复列名是 `Usage(2)`。
 - **新增（警告带结构化路径）**：与某个输入有关的 warning（`empty file`、`assumed GB18030`、`binary input skipped`、`incompatible`、发现遍历失败）在 `--error-format json` 下带 `path` 字段（正斜杠；stdin 为 `null`），与 `eval` 诊断的 `path` 口径一致，Agent 不必再从 `message` 文本里解析路径。文本模式不变。

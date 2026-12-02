@@ -110,16 +110,20 @@ ux --output-format csv --csv-columns n,level -e 'jq(select(.n > 99))' sample/bas
 
 - 只有对象能成行；标量先整形，例如 `jq({value: .})`。
 - 不指定列时，记录里出现表头以外的键会让整个运行立即停止（`eval`，`stage: csv`）。键不统一时用 `--csv-columns` 明确列出要的列，列表以外的键按设计丢弃。
-- 与 `--with-source` 互斥；输出无 BOM，Excel 请用「从文本/CSV」导入。
+- 输出无 BOM，Excel 请用「从文本/CSV」导入。需要来源时加 `--with-source`，见「溯源」。
 
 ## 溯源
 
 ```powershell
 # --with-source 不能与 --output-format text 组合
 ux --input-format jsonl --with-source -e 'jq(.id)' events.jsonl
+
+# 表格里的来源：每行最前面加 source_path、source_line、source_record 三列
+# （输出 source_path,source_line,source_record,n / sample/basic/events.jsonl,1,1,1 / …）
+ux --output-format csv --with-source -e 'jq({n})' sample/basic/events.jsonl
 ```
 
-输出为 `{value, source:{path,line,record}}`；用 `--path-spec` 时 `source` 还会带 `captures`（默认只读字符串，需 `captures()` 阶段注入才能进流水线）。
+JSON 输出为 `{value, source:{path,line,record}}`；CSV/TSV 把来源摊成固定的几列，放在数据列前面。用 `--path-spec` 时两者都会再带上 `captures`（表格里是 `source_captures` 列，默认只读字符串，需 `captures()` 阶段注入才能进流水线）。
 
 ## 结构化路径筛选
 

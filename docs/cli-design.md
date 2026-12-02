@@ -69,7 +69,7 @@
 | `pathspec.rs` | `--path-spec` 编译与段级 frontier 遍历（见 `docs/path-spec-design.md`）、`--sort-by` 排序 |
 | `source.rs` | 输入源打开、BOM / 编码探测、转码、二进制检测、体积限流 |
 | `input.rs` | 按格式切成记录流，附加 `Origin` 溯源 |
-| `output.rs` | `--output-format jsonl/text/json/csv/tsv`：三态值输出加两种表格输出（对象成行、首记录或 `--csv-columns` 定表头、RFC 4180 转义、LF、无 BOM）；`--max-results` 触顶即停、表格形状错误即停、`abandon()` |
+| `output.rs` | `--output-format jsonl/text/json/csv/tsv`：三态值输出加两种表格输出（对象成行、首记录或 `--csv-columns` 定表头、RFC 4180 转义、LF、无 BOM；`--with-source` 时最前面加来源列）；`--max-results` 触顶即停、表格形状错误即停、`abandon()` |
 
 ## 4. 执行模型
 
@@ -136,18 +136,18 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 ## 7. 测试与门禁
 
-Rust 测试共 **241 项**：
+Rust 测试共 **248 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
-| `src/*` 内嵌单测 | 111 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
+| `src/*` 内嵌单测 | 116 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
 | `tests/agent.rs` | 27 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format、`--require-match`、warning 的 `path` |
-| `tests/cli.rs` | 58 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示、`--require-match`、尺寸上限边界、CSV/TSV 表头、重复 `--ns`、过滤组合、`--skip-incompatible`、多行正则、csv/tsv 输出（表头、`--csv-columns`、多出的键即停、非对象）、`tostring()` 的旧名、旧参数名的指路报错 |
+| `tests/cli.rs` | 59 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示、`--require-match`、尺寸上限边界、CSV/TSV 表头、重复 `--ns`、过滤组合、`--skip-incompatible`、多行正则、csv/tsv 输出（表头、`--csv-columns`、多出的键即停、非对象、`--with-source` 的来源列与键名冲突）、`tostring()` 的旧名、旧参数名的指路报错 |
 | `tests/jq_compat.rs` | 7 | jq 兼容性：核心过滤、README 对照表里的支持与不支持清单、`from_entries` 的键名口径、`debug`/`stderr` 无输出 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |
 | `tests/pathspec.rs` | 11 | `--path-spec` CLI 端到端、`captures()` 注入、`--sort-by`、`--root` 锚定 |
 | `tests/pathspec_scenario.rs` | 8 | NativeHeap 12 夹具的 8 项场景断言 |
-| `tests/snapshot.rs` | 13 | 逐字节快照：stdout 与 stderr 同 `tests/snapshots/` 下提交的文件比较（`--output-format json` 排版与键序、`--with-source`、raw 与 `split()`、`--list`、结构化 warning、格式提示、`--require-match`、csv/tsv 表格与表格形状诊断、长帮助）；`UX_BLESS=1` 重新生成 |
+| `tests/snapshot.rs` | 14 | 逐字节快照：stdout 与 stderr 同 `tests/snapshots/` 下提交的文件比较（`--output-format json` 排版与键序、`--with-source`、raw 与 `split()`、`--list`、结构化 warning、格式提示、`--require-match`、csv/tsv 表格与表格形状诊断、长帮助）；`UX_BLESS=1` 重新生成 |
 
 工程门禁：
 

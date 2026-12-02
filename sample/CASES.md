@@ -85,7 +85,7 @@
 | 45 | `cli/csv-header-only` | 指定了列但没有结果时仍输出表头：下游读到的是一张空表，而不是空文件。 | rc=0 · stdout 1 行 | ☐ |
 | 46 | `cli/csv-extra-key-stops-the-run` | 第 3 条记录多出 `extra` 键：rc=1，前两行保留，后面的输入不再读 | rc=1 · stdout 3 行 · stderr 有提示 | ☐ |
 | 47 | `cli/csv-non-object-is-an-error` | 标量不能成行：rc=1、stdout 空、stderr 点明 `needs an object, got a number`… | rc=1 · stdout 空 · stderr 有提示 | ☐ |
-| 48 | `cli/with-source-csv-conflict` | `--with-source` 与 csv 互斥：rc=2、stderr 含 `mutually exclusive`… | rc=2 · stdout 空 · stderr 有提示 | ☐ |
+| 48 | `cli/csv-with-source` | `--with-source` 配 csv 时在每行最前面加 `source_path`、`source_line`… | rc=0 · stdout 4 行 | ☐ |
 | 49 | `cli/retired-flags-point-forward` | 旧的 `-f` 已删除：rc=2，stderr 说明它被移除并给出 `--input-format`… | rc=2 · stdout 空 · stderr 有提示 | ☐ |
 | 50 | `cli/text-stage-still-accepted` | 旧写法 `text()` 仍然可用，它是 `tostring()` 的无文档别名，输出与 `tostring()`… | rc=0 · stdout 2 行 | ☐ |
 | 51 | `discover/default-ignore-prunes` | `--fuzzy noise` 递归目录时剪掉 `node_modules/`、`target/`… | rc=0 · stdout 空 | ☐ |
@@ -1434,19 +1434,25 @@ ux --output-format csv -e 'jq(.n)' sample/basic/events.jsonl
 - 预期 stdout：**空字符串**
 - stderr 必须包含：`csv output needs an object, got a number`
 
-#### 48 · `cli/with-source-csv-conflict`
+#### 48 · `cli/csv-with-source`
 
-检查点：`--with-source` 与 csv 互斥：rc=2、stderr 含 `mutually exclusive`（与 text 模式是同一条规则）。
+检查点：`--with-source` 配 csv 时在每行最前面加 `source_path`、`source_line`、`source_record` 三列；核对路径与命令里写的一致、行号和记录号逐行递增。
 
 ```bash
-ux --output-format csv --with-source -e 'jq(.)' sample/basic/events.jsonl
+ux --output-format csv --with-source -e 'jq({n})' sample/basic/events.jsonl
 ```
 
-- 单条复现：`python sample/smoke.py --only cli/with-source-csv-conflict`
+- 单条复现：`python sample/smoke.py --only cli/csv-with-source`
 - 输入：`sample/basic/events.jsonl`
-- 预期退出码：`2`
-- 预期 stdout：**空字符串**
-- stderr 必须包含：`mutually exclusive`
+- 预期退出码：`0`
+- 预期 stdout（精确相等，repr = `'source_path,source_line,source_record,n\nsample/basic/events.jsonl,1,1,1\nsample/basic/events.jsonl,2,2,2\nsample/basic/events.jsonl,3,3,3\n'`）：
+
+```text
+source_path,source_line,source_record,n
+sample/basic/events.jsonl,1,1,1
+sample/basic/events.jsonl,2,2,2
+sample/basic/events.jsonl,3,3,3
+```
 
 #### 49 · `cli/retired-flags-point-forward`
 

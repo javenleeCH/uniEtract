@@ -78,7 +78,7 @@ NOTES = {
     "cli/csv-header-only": "指定了列但没有结果时仍输出表头：下游读到的是一张空表，而不是空文件。",
     "cli/csv-extra-key-stops-the-run": "第 3 条记录多出 `extra` 键：rc=1，前两行保留，后面的输入不再读；诊断是 `code:eval`、`stage:csv`。静默丢列是不允许的。",
     "cli/csv-non-object-is-an-error": "标量不能成行：rc=1、stdout 空、stderr 点明 `needs an object, got a number`，并提示用 `jq({column: .})` 整形。",
-    "cli/with-source-csv-conflict": "`--with-source` 与 csv 互斥：rc=2、stderr 含 `mutually exclusive`（与 text 模式是同一条规则）。",
+    "cli/csv-with-source": "`--with-source` 配 csv 时在每行最前面加 `source_path`、`source_line`、`source_record` 三列；核对路径与命令里写的一致、行号和记录号逐行递增。",
     "cli/retired-flags-point-forward": "旧的 `-f` 已删除：rc=2，stderr 说明它被移除并给出 `--input-format`，而不是一句 `unexpected argument`。",
     "cli/text-stage-still-accepted": "旧写法 `text()` 仍然可用，它是 `tostring()` 的无文档别名，输出与 `tostring()` 完全相同。",
     # discover/

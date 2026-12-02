@@ -1562,6 +1562,161 @@ fn retired_flag_spellings_fail_with_the_replacement() {
 }
 
 #[test]
+fn with_source_adds_leading_columns_to_tables() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.jsonl"), "{\"n\":1}\n{\"n\":2}\n").unwrap();
+    fs::write(dir.path().join("b.jsonl"), "{\"n\":3}\n").unwrap();
+    let run = |arguments: &[&str], stdin: &str| -> std::process::Output {
+        let mut command = ux();
+        command
+            .current_dir(dir.path())
+            .args(arguments)
+            .write_stdin(stdin.as_bytes().to_vec())
+            .output()
+            .unwrap()
+    };
+    let stdout =
+        |output: &std::process::Output| String::from_utf8_lossy(&output.stdout).into_owned();
+
+    // Files: the path as given, then the line and the record of each row.
+    let output = run(
+        &[
+            "--input-format",
+            "jsonl",
+            "--output-format",
+            "csv",
+            "--with-source",
+            "-e",
+            "jq({n})",
+            "a.jsonl",
+            "b.jsonl",
+        ],
+        "",
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        stdout(&output),
+        "source_path,source_line,source_record,n\na.jsonl,1,1,1\na.jsonl,2,2,2\nb.jsonl,1,1,3\n"
+    );
+
+    // stdin has no path but still has line numbers; --csv-columns names data
+    // columns only.
+    let output = run(
+        &[
+            "--input-format",
+            "jsonl",
+            "--output-format",
+            "tsv",
+            "--with-source",
+            "--csv-columns",
+            "n",
+            "-e",
+            "jq({n, other: 1})",
+        ],
+        "{\"n\":1}\n",
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        stdout(&output),
+        "source_path\tsource_line\tsource_record\tn\n\t1\t1\t1\n"
+    );
+
+    // A raw document has no line number.
+    let output = run(
+        &[
+            "--input-format",
+            "text",
+            "--text-mode",
+            "raw",
+            "--output-format",
+            "csv",
+            "--with-source",
+            "-e",
+            "jq({text: .})",
+        ],
+        "abc",
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        stdout(&output),
+        "source_path,source_line,source_record,text\n,,1,abc\n"
+    );
+
+    // Under --path-spec the captures get a column of their own.
+    let output = run(
+        &[
+            "--path-spec",
+            "{f:glob:*.jsonl}",
+            "--root",
+            ".",
+            "--output-format",
+            "csv",
+            "--with-source",
+            "-e",
+            "jq({n})",
+        ],
+        "",
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let table = stdout(&output);
+    assert!(
+        table.starts_with("source_path,source_line,source_record,source_captures,n\n"),
+        "{table}"
+    );
+    assert!(
+        table.contains(",1,1,\"{\"\"f\"\":\"\"a.jsonl\"\"}\",1\n"),
+        "{table}"
+    );
+
+    // A data key with the name of a source column is refused before any
+    // output: two columns with one name would make the row ambiguous.
+    let output = run(
+        &[
+            "--input-format",
+            "jsonl",
+            "--output-format",
+            "csv",
+            "--with-source",
+            "--error-format",
+            "json",
+            "-e",
+            "jq({source_record: .n})",
+        ],
+        "{\"n\":1}\n",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let error = &json_lines(&output.stderr)[0];
+    assert_eq!(error["stage"], "csv");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("collides with the source column `source_record`"),
+        "{message}"
+    );
+
+    // --csv-columns cannot place a source column itself.
+    let output = run(
+        &[
+            "--input-format",
+            "jsonl",
+            "--output-format",
+            "csv",
+            "--with-source",
+            "--csv-columns",
+            "n,source_path",
+            "-e",
+            "jq(.)",
+        ],
+        "",
+    );
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(
+        text(&output.stderr).contains("list data columns only"),
+        "{output:?}"
+    );
+}
+
+#[test]
 fn check_stage_asserts_each_record_and_passes_through() {
     // check() passes the record through unchanged when the filter is truthy.
     ux().args([

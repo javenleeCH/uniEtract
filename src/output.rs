@@ -4,7 +4,14 @@ use serde_json::{Map, Value as JsonValue};
 
 use crate::cli::OutputMode;
 use crate::error::AppError;
-use crate::model::{Item, ItemSink, source_json};
+use crate::model::{Item, ItemSink, Origin, slash_normalize, source_json};
+
+/// Columns `--with-source` puts in front of every table row. They mirror the
+/// keys of the `source` object the JSON formats wrap each value in.
+const SOURCE_PATH: &str = "source_path";
+const SOURCE_LINE: &str = "source_line";
+const SOURCE_RECORD: &str = "source_record";
+const SOURCE_CAPTURES: &str = "source_captures";
 
 #[derive(Clone, Debug, Default)]
 pub struct OutputOptions {
@@ -14,6 +21,9 @@ pub struct OutputOptions {
     /// Fixed column list for the table formats (`--csv-columns`). Empty means
     /// the header is taken from the first record.
     pub csv_columns: Vec<String>,
+    /// `--path-spec` is in use: the table formats then carry a
+    /// `source_captures` column next to the other source columns.
+    pub source_captures: bool,
 }
 
 pub struct OutputSink<'writer> {
@@ -82,10 +92,51 @@ impl<'writer> OutputSink<'writer> {
         self.flush_if_line_buffered()
     }
 
-    /// One table row (csv/tsv). Every record must be an object. The header is
-    /// `--csv-columns` when given, otherwise the first record's keys; in the
-    /// latter case a later key outside the header is an error, because the
-    /// table would silently lose a column.
+    /// Column names `--with-source` puts in front of every table row, in
+    /// order. Empty without `--with-source`.
+    fn source_columns(&self) -> Vec<&'static str> {
+        if !self.with_source {
+            return Vec::new();
+        }
+        let mut columns = vec![SOURCE_PATH, SOURCE_LINE, SOURCE_RECORD];
+        if self.options.source_captures {
+            columns.push(SOURCE_CAPTURES);
+        }
+        columns
+    }
+
+    /// The cells that go into those columns for one record. A missing path
+    /// (stdin), line (`--text-mode raw`) or captures leaves the cell empty.
+    fn source_fields(&self, origin: &Origin) -> Vec<String> {
+        if !self.with_source {
+            return Vec::new();
+        }
+        let mut fields = vec![
+            origin
+                .path
+                .as_ref()
+                .map(|path| slash_normalize(path))
+                .unwrap_or_default(),
+            origin.line.map(|line| line.to_string()).unwrap_or_default(),
+            origin.record.to_string(),
+        ];
+        if self.options.source_captures {
+            fields.push(
+                origin
+                    .captures
+                    .as_deref()
+                    .map(|captures| captures.to_string())
+                    .unwrap_or_default(),
+            );
+        }
+        fields
+    }
+
+    /// One table row (csv/tsv). Every record must be an object. The data
+    /// columns are `--csv-columns` when given, otherwise the first record's
+    /// keys; in the latter case a later key outside the header is an error,
+    /// because the table would silently lose a column. With `--with-source`
+    /// the source columns come first and cannot be reordered or dropped.
     fn emit_row(&mut self, item: Item<'_>) -> Result<(), AppError> {
         let stage = self.mode.as_str();
         let Item { value, origin } = item;
@@ -109,25 +160,43 @@ impl<'writer> OutputSink<'writer> {
             }
         };
 
+        let source = self.source_columns();
+        if let Some(column) = source.iter().find(|column| record.contains_key(**column)) {
+            // Two columns with one name would make the row ambiguous.
+            return Err(AppError::output(
+                &origin,
+                stage,
+                format!(
+                    "record has a key that collides with the source column `{column}`; rename that key with jq before writing the table"
+                ),
+            ));
+        }
+
         if self.header.is_none() {
-            let header: Vec<String> = if self.options.csv_columns.is_empty() {
+            let data: Vec<String> = if self.options.csv_columns.is_empty() {
                 // serde_json maps iterate in lexicographic key order, the same
                 // order the JSON outputs use.
                 record.keys().cloned().collect()
             } else {
                 self.options.csv_columns.clone()
             };
+            let header: Vec<String> = source
+                .iter()
+                .map(|column| (*column).to_owned())
+                .chain(data)
+                .collect();
             let line = encode_row(header.iter().map(String::as_str), self.mode);
             self.writer.write_all(&line)?;
             self.header = Some(header);
         }
         let header = self.header.as_deref().unwrap();
+        let data_columns = &header[source.len()..];
 
         let fixed_columns = !self.options.csv_columns.is_empty();
-        if !fixed_columns && record.len() != header.len() {
+        if !fixed_columns && record.len() != data_columns.len() {
             let outside: Vec<String> = record
                 .keys()
-                .filter(|key| !header.iter().any(|column| column == key.as_str()))
+                .filter(|key| !data_columns.iter().any(|column| column == key.as_str()))
                 .map(|key| format!("`{key}`"))
                 .collect();
             if !outside.is_empty() {
@@ -142,10 +211,8 @@ impl<'writer> OutputSink<'writer> {
             }
         }
 
-        let fields: Vec<String> = header
-            .iter()
-            .map(|column| field(record.get(column)))
-            .collect();
+        let mut fields = self.source_fields(&origin);
+        fields.extend(data_columns.iter().map(|column| field(record.get(column))));
         let line = encode_row(fields.iter().map(String::as_str), self.mode);
         self.writer.write_all(&line)?;
         self.flush_if_line_buffered()
@@ -186,10 +253,13 @@ impl<'writer> OutputSink<'writer> {
             && !self.options.csv_columns.is_empty()
             && !self.abandoned
         {
-            let line = encode_row(
-                self.options.csv_columns.iter().map(String::as_str),
-                self.mode,
-            );
+            let source = self.source_columns();
+            let header: Vec<String> = source
+                .iter()
+                .map(|column| (*column).to_owned())
+                .chain(self.options.csv_columns.iter().cloned())
+                .collect();
+            let line = encode_row(header.iter().map(String::as_str), self.mode);
             self.writer.write_all(&line)?;
         }
         self.writer.flush()?;
@@ -271,6 +341,8 @@ mod tests {
     use super::*;
     use crate::model::{Origin, Value};
     use serde_json::json;
+    use std::path::PathBuf;
+    use std::sync::Arc;
 
     fn run(mode: OutputMode, columns: &[&str], records: &[JsonValue]) -> (Vec<u8>, bool) {
         let mut bytes = Vec::new();
@@ -554,5 +626,121 @@ mod tests {
         assert!(error.to_string().contains("got a string"), "{error}");
         drop(sink);
         assert!(bytes.is_empty());
+    }
+
+    #[test]
+    fn with_source_puts_the_source_columns_first() {
+        let mut bytes = Vec::new();
+        let mut sink = OutputSink::new(&mut bytes, OutputMode::Csv, true, OutputOptions::default());
+        let from_file = Origin {
+            path: Some(Arc::new(PathBuf::from(r"data\a.jsonl"))),
+            line: Some(3),
+            record: 7,
+            captures: None,
+        };
+        sink.emit(Item::new(
+            Value::Data(json!({"msg": "x", "id": 1})),
+            from_file,
+        ))
+        .unwrap();
+        // stdin has no path; a record without a line leaves that cell empty.
+        sink.emit(Item::new(
+            Value::Data(json!({"id": 2})),
+            Origin::new(None, 1),
+        ))
+        .unwrap();
+        sink.finish().unwrap();
+        drop(sink);
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            "source_path,source_line,source_record,id,msg\ndata/a.jsonl,3,7,1,x\n,,1,2,\n"
+        );
+    }
+
+    #[test]
+    fn with_source_adds_a_captures_column_under_path_spec() {
+        let mut bytes = Vec::new();
+        let mut sink = OutputSink::new(
+            &mut bytes,
+            OutputMode::Tsv,
+            true,
+            OutputOptions {
+                source_captures: true,
+                ..OutputOptions::default()
+            },
+        );
+        let with_captures = Origin {
+            path: Some(Arc::new(PathBuf::from("a.jsonl"))),
+            line: Some(1),
+            record: 1,
+            captures: Some(Arc::new(json!({"id": "7", "env": "prod"}))),
+        };
+        sink.emit(Item::new(Value::Data(json!({"n": 1})), with_captures))
+            .unwrap();
+        sink.emit(Item::new(
+            Value::Data(json!({"n": 2})),
+            Origin::new(None, 1),
+        ))
+        .unwrap();
+        sink.finish().unwrap();
+        drop(sink);
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            concat!(
+                "source_path\tsource_line\tsource_record\tsource_captures\tn\n",
+                "a.jsonl\t1\t1\t\"{\"\"env\"\":\"\"prod\"\",\"\"id\"\":\"\"7\"\"}\"\t1\n",
+                "\t\t1\t\t2\n"
+            )
+        );
+    }
+
+    #[test]
+    fn a_key_named_like_a_source_column_stops_the_run() {
+        let mut bytes = Vec::new();
+        let mut sink = OutputSink::new(&mut bytes, OutputMode::Csv, true, OutputOptions::default());
+        let error = sink
+            .emit(Item::new(
+                Value::Data(json!({"id": 1, "source_line": "mine"})),
+                Origin::default(),
+            ))
+            .unwrap_err();
+        assert!(error.is_fatal());
+        let message = error.to_string();
+        assert!(
+            message.contains("collides with the source column `source_line`"),
+            "{message}"
+        );
+        drop(sink);
+        assert!(bytes.is_empty(), "no header before a valid row");
+    }
+
+    #[test]
+    fn source_columns_stay_first_with_csv_columns() {
+        let run = |records: &[JsonValue]| {
+            let mut bytes = Vec::new();
+            let mut sink = OutputSink::new(
+                &mut bytes,
+                OutputMode::Csv,
+                true,
+                OutputOptions {
+                    csv_columns: vec!["id".to_owned(), "n".to_owned()],
+                    ..OutputOptions::default()
+                },
+            );
+            for record in records {
+                sink.emit(Item::new(Value::Data(record.clone()), Origin::new(None, 1)))
+                    .unwrap();
+            }
+            sink.finish().unwrap();
+            drop(sink);
+            String::from_utf8(bytes).unwrap()
+        };
+        // The list names data columns only; extra keys are dropped as usual.
+        assert_eq!(
+            run(&[json!({"n": 1, "id": "a", "extra": true})]),
+            "source_path,source_line,source_record,id,n\n,,1,a,1\n"
+        );
+        // No results: the whole header is still known.
+        assert_eq!(run(&[]), "source_path,source_line,source_record,id,n\n");
     }
 }
