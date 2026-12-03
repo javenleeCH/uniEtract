@@ -103,8 +103,15 @@ jobs:
             binary=../record/target/release/ux
           fi
           args=(--binary "$binary" --runs 5 --markdown --commit "${{ steps.plan.outputs.subject }}")
-          if [ -n "${{ steps.plan.outputs.previous }}" ]; then
+          # The scenarios use the flags of the current CLI. A release from
+          # before a rename does not know them and cannot take part in the
+          # comparison, so probe the baseline before relying on it.
+          if [ -n "${{ steps.plan.outputs.previous }}" ] \
+             && echo '{}' | ../previous/target/release/ux --input-format jsonl -e 'jq(.)' >/dev/null 2>&1; then
             args+=(--baseline ../previous/target/release/ux --fail-on-regression --threshold "$THRESHOLD")
+          elif [ -n "${{ steps.plan.outputs.previous }}" ]; then
+            echo "The previous release ${{ steps.plan.outputs.previous }} does not accept the flags these scenarios use, so it is measured without a comparison." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           if [ "${{ steps.plan.outputs.record }}" = true ]; then
             args+=(--record --label "$LABEL")
