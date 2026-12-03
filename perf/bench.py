@@ -388,7 +388,7 @@ def records():
     return sorted(found, key=lambda r: (version_key(r["version"]), r.get("label", "")))
 
 
-def write_record(version, label, rows, runs, force):
+def write_record(version, label, rows, runs, force, commit=None):
     RESULTS.mkdir(parents=True, exist_ok=True)
     target = record_path(version, label)
     if target.exists() and not force:
@@ -399,7 +399,9 @@ def write_record(version, label, rows, runs, force):
         "version": version,
         "label": label,
         "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "commit": git_head(),
+        # A binary built elsewhere (a tag checked out beside the harness)
+        # must not be credited to whatever commit this checkout happens to be on.
+        "commit": commit or git_head(),
         "environment": environment(),
         "runs": runs,
         "scenarios": rows,
@@ -515,6 +517,7 @@ def main():
     parser.add_argument("--quick", action="store_true", help="ten-times smaller inputs; a smoke run only")
     parser.add_argument("--record", action="store_true", help="write perf/results/<version>@<label>.json and the table")
     parser.add_argument("--label", default="local", help="where the record comes from (default local)")
+    parser.add_argument("--commit", help="commit the measured binary was built from (default: HEAD of this checkout)")
     parser.add_argument("--force", action="store_true", help="let --record replace an existing record")
     parser.add_argument("--baseline", help="also measure this binary, alternating with --binary (A/B)")
     parser.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="compare two recorded result files")
@@ -578,7 +581,7 @@ def main():
             slower = [(name, change) for name, _, _, change in changes
                       if change < -options.threshold / 100]
             if options.record:
-                target = write_record(version, options.label, candidate_rows, options.runs, options.force)
+                target = write_record(version, options.label, candidate_rows, options.runs, options.force, options.commit)
                 if target:
                     write_table()
                     print(f"\nwrote {target} and {DOC}")
@@ -590,7 +593,7 @@ def main():
         rows = measure(binary, chosen, options.runs, root)
         report_rows(rows, options.markdown)
         if options.record:
-            target = write_record(version, options.label, rows, options.runs, options.force)
+            target = write_record(version, options.label, rows, options.runs, options.force, options.commit)
             if target:
                 write_table()
                 print(f"\nwrote {target} and {DOC}")
