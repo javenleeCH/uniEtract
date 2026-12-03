@@ -9,7 +9,7 @@
 ```powershell
 cargo build --release            # 产物：target/release/ux
 cargo install --path .           # 安装到 ~/.cargo/bin/ux
-ux --version                     # ux 0.5.0
+ux --version                     # ux 0.6.0
 ux --completions powershell      # 生成补全脚本到 stdout
 ```
 
@@ -17,7 +17,7 @@ ux --completions powershell      # 生成补全脚本到 stdout
 
 不想编译时，可以直接用 GitHub Releases 上的预编译包：四个平台的下载地址、校验和安装步骤都在文末「Agent Skill」的安装块里，把它整块复制给 Agent 即可。
 
-当前版本 `0.5.0`：`Cargo.toml`、`Cargo.lock`、`ux --version` 与 `CHANGELOG.md` 保持一致，由 `v0.5.0` tag 经 GitHub Actions 自动发版。变更记录见 `CHANGELOG.md`。
+当前版本 `0.6.0`：`Cargo.toml`、`Cargo.lock`、`ux --version` 与 `CHANGELOG.md` 保持一致，由 `v0.6.0` tag 经 GitHub Actions 自动发版。变更记录见 `CHANGELOG.md`。
 
 ## 30 秒上手
 
@@ -357,15 +357,15 @@ python perf/bench.py --baseline <旧版本的二进制>            # 在同一�
 
 ```powershell
 python .github/scripts/check_release_version.py     # tag / manifest / 文档 / 二进制一致性
-git tag v0.5.0
-git push origin v0.5.0                              # 推送 v* tag 触发 Release 和 Performance 两个 workflow
+git tag v0.6.0
+git push origin v0.6.0                              # 推送 v* tag 触发 Release 和 Performance 两个 workflow
 ```
 
 推送 tag 之后，Performance workflow 会测量这个版本，并把记录提交回 master。
 
 推送 `v*` tag 时（也可用 `workflow_dispatch` 指定 tag 重跑），workflow 用 Rust 1.88 在 Linux x86_64、Windows x86_64、macOS x86_64 / arm64 四个 runner 上执行 `cargo build --release --locked --target ...`；`.github/scripts/check_release_version.py` 先校验 `Cargo.toml`、`Cargo.lock`、`fuzz/Cargo.lock`、`CHANGELOG.md`、`README.md`、`docs/cli-design.md` 与 `ux --version` 全部对齐，随后 `.github/scripts/package_release.py` 打包为 `ux-<version>-<target>.tar.gz` / `.zip`。包内含 `ux`（Windows 为 `ux.exe`）、`README.md`、`LICENSE`、`CHANGELOG.md` 与 `docs/`。发布 job 会重算每个包的哈希、生成 `SHA256SUMS`、核对四个平台产物齐全，再把 CHANGELOG 中该版本的说明作为 Release 正文一并发布。
 
-下载后先对照 `SHA256SUMS` 中的同名条目校验压缩包哈希（Linux `sha256sum <file>`、macOS `shasum -a 256 <file>`、Windows `Get-FileHash -Algorithm SHA256 <file>`），再解压使用。同一脚本也可在本地打包：`python .github/scripts/package_release.py --version 0.5.0 --target x86_64-pc-windows-msvc --binary target/release/ux.exe --format zip`。
+下载后先对照 `SHA256SUMS` 中的同名条目校验压缩包哈希（Linux `sha256sum <file>`、macOS `shasum -a 256 <file>`、Windows `Get-FileHash -Algorithm SHA256 <file>`），再解压使用。同一脚本也可在本地打包：`python .github/scripts/package_release.py --version 0.6.0 --target x86_64-pc-windows-msvc --binary target/release/ux.exe --format zip`。
 
 ## 已知限制
 
@@ -408,12 +408,12 @@ git push origin v0.5.0                              # 推送 v* tag 触发 Relea
 一、下载（都来自 GitHub Releases，下载方式自选）
 发布页：https://github.com/javenleeCH/uniEtract/releases/latest
         要钉住版本，把下面地址里的 latest/download 换成 download/v<版本号>，
-        例如 https://github.com/javenleeCH/uniEtract/releases/download/v0.5.0/
+        例如 https://github.com/javenleeCH/uniEtract/releases/download/v0.6.0/
 1. ux-extract.zip —— skill 的压缩包，文件名固定
    https://github.com/javenleeCH/uniEtract/releases/latest/download/ux-extract.zip
 2. SHA256SUMS —— 校验文件，文件名固定
    https://github.com/javenleeCH/uniEtract/releases/latest/download/SHA256SUMS
-3. ux 的预编译包 —— 按当前系统选一个。<版本号> 是发布页上不带 v 的版本号，例如 0.5.0
+3. ux 的预编译包 —— 按当前系统选一个。<版本号> 是发布页上不带 v 的版本号，例如 0.6.0
    Windows x86_64        ux-<版本号>-x86_64-pc-windows-msvc.zip
    Linux x86_64          ux-<版本号>-x86_64-unknown-linux-gnu.tar.gz
    macOS Intel           ux-<版本号>-x86_64-apple-darwin.tar.gz
@@ -433,7 +433,7 @@ git push origin v0.5.0                              # 推送 v* tag 触发 Relea
    没有 Python 时：把 ux-extract/ 整个目录复制到 Agent 的 skills 目录下，目录名保持 ux-extract。
 
 三、验证（两条都要通过）
-   ux --version                                   能输出版本号，例如 ux 0.5.0
+   ux --version                                   能输出版本号，例如 ux 0.6.0
    python <skill 安装目录>/scripts/ux_probe.py    期望输出 {"ok": true, ...}
    安装脚本结束时也会自己运行一次预检，看到 PREFLIGHT: {"ok": true, ...} 即为成功。
 ```
