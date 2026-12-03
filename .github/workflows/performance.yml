@@ -122,7 +122,8 @@ jobs:
 
       - name: Keep the record in the repository
         # Runs after a regression too: the measurement is still worth keeping.
-        if: always() && steps.plan.outputs.record == true
+        # Step outputs are strings, so this compares against the string 'true'.
+        if: always() && steps.plan.outputs.record == 'true'
         shell: bash
         run: |
           if [ -n "${{ steps.plan.outputs.record_tag }}" ]; then
@@ -140,6 +141,9 @@ jobs:
             echo "${file} is already on master; nothing to commit"
             exit 0
           fi
+          # The summary table is regenerated after the switch, so drop the
+          # copy the measurement made before moving to master.
+          git restore docs/performance.md
           git checkout -B master origin/master
           python perf/bench.py --table
           git add "$file" docs/performance.md
