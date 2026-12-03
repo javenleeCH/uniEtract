@@ -13,7 +13,9 @@ ux --version                     # ux 0.5.0
 ux --completions powershell      # 生成补全脚本到 stdout
 ```
 
-需要 Rust 1.88+（edition 2024，MSRV 由 CI 的 1.88 job 与 `cargo build --locked` 双重把关）。MIT 许可见 `LICENSE`。Shell 补全支持 bash / zsh / fish / powershell / elvish。也可从 GitHub Releases 下载对应平台的预编译包（含 `ux`、`README.md`、`LICENSE`、`CHANGELOG.md` 与 `docs/`），校验 `SHA256SUMS` 后解压即用。
+需要 Rust 1.88+（edition 2024，MSRV 由 CI 的 1.88 job 与 `cargo build --locked` 双重把关）。MIT 许可见 `LICENSE`。Shell 补全支持 bash / zsh / fish / powershell / elvish。
+
+不想编译时，可以直接用 GitHub Releases 上的预编译包：四个平台的下载地址、校验和安装步骤都在文末「Agent Skill」的安装块里，把它整块复制给 Agent 即可。
 
 当前版本 `0.5.0`：`Cargo.toml`、`Cargo.lock`、`ux --version` 与 `CHANGELOG.md` 保持一致，由 `v0.5.0` tag 经 GitHub Actions 自动发版。变更记录见 `CHANGELOG.md`。
 
@@ -396,37 +398,47 @@ git push origin v0.5.0                              # 推送 v* tag 触发 Relea
 
 随仓库提供 `ux-extract` skill（`.agents/skills/ux-extract/`），教 Agent 用 `ux` 做本地信息抽取：预检、`--list` 先定输入集、九阶段流水线组装、结构化诊断与退出码解读。`.agents/skills/` 是 [Agent Skills 开放规范](https://agentskills.io)约定的**跨客户端通用目录**：遵循规范的 Agent（Claude Code、Codex、Amp、CodeBuddy 等）都会扫描 `~/.agents/skills/`（用户级）与 `<project>/.agents/skills/`（项目级）。
 
-### 下载
+### 下载与安装
 
-`ux-extract.zip` 随每个版本发布到 GitHub Releases（资产名固定不变，`SHA256SUMS` 中有对应校验和条目）。固定取最新版用 `releases/latest/download`（GitHub 自动跳到最新 release）；需要钉住版本时把 `latest/download` 换成 `download/v<版本>`：
+把下面整块复制给 Agent，或者自己照着做。它只说明下载什么、从哪里下载、怎么校验、怎么安装和验证，下载工具由执行者自选，所以 Windows、Linux、macOS 用的是同一份：
 
-```powershell
-# PowerShell：固定取最新版
-Invoke-WebRequest -Uri "https://github.com/javenleeCH/uniEtract/releases/latest/download/ux-extract.zip" -OutFile ux-extract.zip
+```text
+任务：安装 ux 和 ux-extract skill，并确认两者都能用。
+
+一、下载（都来自 GitHub Releases，下载方式自选）
+发布页：https://github.com/javenleeCH/uniEtract/releases/latest
+        要钉住版本，把下面地址里的 latest/download 换成 download/v<版本号>，
+        例如 https://github.com/javenleeCH/uniEtract/releases/download/v0.5.0/
+1. ux-extract.zip —— skill 的压缩包，文件名固定
+   https://github.com/javenleeCH/uniEtract/releases/latest/download/ux-extract.zip
+2. SHA256SUMS —— 校验文件，文件名固定
+   https://github.com/javenleeCH/uniEtract/releases/latest/download/SHA256SUMS
+3. ux 的预编译包 —— 按当前系统选一个。<版本号> 是发布页上不带 v 的版本号，例如 0.5.0
+   Windows x86_64        ux-<版本号>-x86_64-pc-windows-msvc.zip
+   Linux x86_64          ux-<版本号>-x86_64-unknown-linux-gnu.tar.gz
+   macOS Intel           ux-<版本号>-x86_64-apple-darwin.tar.gz
+   macOS Apple Silicon   ux-<版本号>-aarch64-apple-darwin.tar.gz
+   地址：https://github.com/javenleeCH/uniEtract/releases/download/v<版本号>/<文件名>
+   列表里没有的系统或架构，从源码安装，见 README 的「安装」一节。
+校验：每个下载文件的 SHA256 都要与 SHA256SUMS 里同名条目一致，不一致就不要安装。
+
+二、安装
+1. ux：解压预编译包，把里面的 ux（Windows 上是 ux.exe）放到 PATH 里的某个目录。
+2. skill：解压 ux-extract.zip 得到 ux-extract/ 目录，用 Python 3.8 或更高版本运行其中的安装脚本
+   （部分系统上命令是 python3）。
+   python <解压路径>/ux-extract/scripts/install.py             装到 ~/.agents/skills/ux-extract，所有项目可用
+   python <解压路径>/ux-extract/scripts/install.py --project    或装到当前目录的 .agents/skills/ux-extract
+   python <解压路径>/ux-extract/scripts/install.py --target DIR 或装到 Agent 自己的 skills 目录
+   已经装过、要覆盖时加 --force；要卸载时加 --uninstall。
+   没有 Python 时：把 ux-extract/ 整个目录复制到 Agent 的 skills 目录下，目录名保持 ux-extract。
+
+三、验证（两条都要通过）
+   ux --version                                   能输出版本号，例如 ux 0.5.0
+   python <skill 安装目录>/scripts/ux_probe.py    期望输出 {"ok": true, ...}
+   安装脚本结束时也会自己运行一次预检，看到 PREFLIGHT: {"ok": true, ...} 即为成功。
 ```
 
-```bash
-# bash / macOS / Linux；或直接在浏览器打开同一 URL
-curl -LO https://github.com/javenleeCH/uniEtract/releases/latest/download/ux-extract.zip
-
-# 钉住具体版本，例如 v0.5.0
-curl -LO https://github.com/javenleeCH/uniEtract/releases/download/v0.5.0/ux-extract.zip
-```
-
-下载后可按该版本 `SHA256SUMS` 中的 `ux-extract.zip` 条目校验哈希（Linux `sha256sum`、macOS `shasum -a 256`、Windows `Get-FileHash -Algorithm SHA256`）。已 clone 仓库时无需下载：直接用仓库内的 `dist/ux-extract.zip` 或 `.agents/skills/ux-extract/`。
-
-### 安装
-
-一键安装（需要 Python 3.8+，只用标准库、不联网、不改配置）：
-
-```powershell
-# 情况 A：拿到了 ux-extract.zip
-Expand-Archive -Path .\ux-extract.zip -DestinationPath .
-python ux-extract/scripts/install.py
-
-# 情况 B：clone 了本仓库
-python .agents/skills/ux-extract/scripts/install.py
-```
+安装脚本的参数：
 
 | 用法 | 结果 |
 |---|---|
@@ -441,26 +453,17 @@ Agent 只认自己原生路径时用 `--target`，例如 Claude Code：
 python3 ux-extract/scripts/install.py --target ~/.claude/skills
 ```
 
-无 Python 时手动安装：把 `ux-extract/` 整个目录复制到 Agent 的 skills 根目录，目录名保持 `ux-extract`。
-
-### 验证与触发
-
-```powershell
-python ~/.agents/skills/ux-extract/scripts/ux_probe.py   # 期望 {"ok": true, ...}
-```
-
-预检确认 `ux` 在 PATH 或 `target/release/` 上、长帮助齐全、stdout/stderr 分离。`ux` 不是 skill 的安装前置，但执行抽取任务前需要它。重启或刷新 Agent 后，对它说「用 ux 从这个日志目录里抽出所有 ERROR 消息」即可触发。
-
+安装完成后重启或刷新 Agent，对它说「用 ux 从这个日志目录里抽出所有 ERROR 消息」即可触发。`ux` 不是 skill 的安装前置，但执行抽取任务前需要它。
 ### 反馈与提问（Agent 优先）
 
 skill 要求 Agent **不要绕过工具缺陷**：跑完 `ux_probe.py`、查过 `--help` 与 `references/cli-contract.md`、用 `--list` 确认输入集、再看 `--error-format json` 的 `code` 之后仍无法解释，就用自带脚本提交报告，而不是自己猜或静默换写法：
 
 ```powershell
-python ~/.agents/skills/ux-extract/scripts/ux_feedback.py report --kind bug `
+python "$HOME/.agents/skills/ux-extract/scripts/ux_feedback.py" report --kind bug `
   --title "re() named group returns only the first match" `
   --command "ux -e ..." --expected "..." --actual "..." --probe
 
-python ~/.agents/skills/ux-extract/scripts/ux_feedback.py report --kind question --title "..."
+python "$HOME/.agents/skills/ux-extract/scripts/ux_feedback.py" report --kind question --title "..."
 ```
 
 - 可复现缺陷 → GitHub Issue（自动带 `agent-report` 标签）；语义/边界疑问 → Q&A Discussion。

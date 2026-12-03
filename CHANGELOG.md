@@ -9,6 +9,8 @@
 
 - **新增（`--key-order`）**：JSON 和 JSONL 输出默认把对象键按字典序排列，这一点保持不变（让它像 jq 那样保留书写顺序的方案会让吞吐量下降一成以上，实测后放弃）。需要别的顺序时，`--key-order id,name` 把列出的键按给定顺序排在每条结果的最前，其余键仍按字典序跟在后面，嵌套对象不受影响；聚合成数组的输出同样适用。参数只在指定时生效：不传时走原来的输出路径，同机交替对比 10 个场景，差值都在测量波动范围内。与 `--with-source` 同用、或用于表格输出（表格请用 `--csv-columns`）时返回 `Usage(2)`。
 
+- **文档（下载与安装）**：README 里 Agent Skill 的「下载」「安装」「验证与触发」三节合并为一个代码块，写明下载什么、地址、校验、安装和验证，可以整块复制给 Agent 执行；不再指定下载工具，所以 Windows、Linux、macOS 共用同一份，并且包含了 `ux` 预编译包的下载地址。同时修正了反馈命令里的路径：Windows PowerShell 不会为外部程序展开 `~`，改为 `$HOME`。
+
 ### 变更
 
 - **空结果的警告写出补救办法**：`no input files matched`、`no input files left after --fuzzy/--path-regex filtering`、`processed N file(s), 0 results` 三条警告的末尾现在都会写明 `add --require-match to make an empty result fail`。此前空结果返回 0，警告里又没有行动指引，在 CI 里看起来和成功没有区别。退出码的约定不变，空结果是否失败仍然由 `--require-match` 决定。已经指定 `--require-match` 时警告不再重复提示。来源：一位 Agent 用户的反馈，它把「给了空目录却返回 0」当成缺陷上报。
