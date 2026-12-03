@@ -521,10 +521,8 @@ fn compare_capture(
 ) -> Option<std::cmp::Ordering> {
     let a = left.get(key)?.as_str()?;
     let b = right.get(key)?.as_str()?;
-    if numeric {
-        if let (Ok(an), Ok(bn)) = (a.parse::<i64>(), b.parse::<i64>()) {
-            return Some(an.cmp(&bn));
-        }
+    if numeric && let (Ok(an), Ok(bn)) = (a.parse::<i64>(), b.parse::<i64>()) {
+        return Some(an.cmp(&bn));
     }
     Some(a.cmp(b))
 }

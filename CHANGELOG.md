@@ -13,6 +13,7 @@
 
 ### 工程
 
+- **工具链与 MSRV 升到 Rust 1.100.1**：`rust-toolchain.toml`、`Cargo.toml` 的 `rust-version`（1.100）和 CI / Performance / Release 三个 workflow 的 `dtolnay/rust-toolchain` 钉版一起升级。新 clippy 的 `collapsible_if` 在 `lib.rs` 与 `pathspec.rs` 各报一处嵌套 `if`，改用 let 链折叠；rustfmt 无格式差异，`Cargo.lock` 未变，全部测试通过。
 - **去掉重复的 CI 运行**：此前提交推到 master 之后再推它的 tag，同一个提交会让 CI 和 Performance 各运行两次。现在 CI 只在 master 的推送和 PR 上运行；Performance 在提交已经打了 tag 时跳过 master 那一次，由 tag 的推送触发的那一次负责测量和记录。每个提交仍然完整测量一次。
 
 ## 0.6.0 — 2026-12-03

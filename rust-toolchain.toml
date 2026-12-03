@@ -1,7 +1,7 @@
 [toolchain]
-# MSRV and CI baseline. Keep in sync with .github/workflows/ci.yml (1.88.0)
+# MSRV and CI baseline. Keep in sync with .github/workflows/*.yml (1.100.1)
 # and `rust-version` in Cargo.toml. Pinning here makes local `cargo fmt`,
 # `cargo clippy -D warnings` and `cargo test` reproduce the CI verdict instead
 # of drifting with the machine's default toolchain.
-channel = "1.88.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

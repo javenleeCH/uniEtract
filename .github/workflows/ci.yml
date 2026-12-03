@@ -10,11 +10,11 @@ on:
 
 jobs:
   msrv:
-    name: MSRV (Rust 1.88)
+    name: MSRV (Rust 1.100)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@1.100.1
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
@@ -34,8 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Pin the toolchain: `-D warnings` on a moving `stable` would fail on
-      # unrelated new lints. Rust 1.88 is both the MSRV and the CI baseline.
-      - uses: dtolnay/rust-toolchain@1.88.0
+      # unrelated new lints. Rust 1.100 is both the MSRV and the CI baseline.
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
       - uses: actions/setup-python@v5

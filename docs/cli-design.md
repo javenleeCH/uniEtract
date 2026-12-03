@@ -29,7 +29,7 @@
 |---|---|
 | crate / 二进制 | `uniextract` / `ux` |
 | `Cargo.toml` version | `0.6.0`（由 `v0.6.0` tag 发版；`Cargo.lock` 与 `ux --version` 同步） |
-| edition / MSRV | `2024` / Rust `1.88` |
+| edition / MSRV | `2024` / Rust `1.100`（工具链钉住 1.100.1） |
 | 依赖锁定 | `Cargo.lock` 与 `fuzz/Cargo.lock`，CI 全量 `--locked` |
 | 许可 | MIT |
 
@@ -159,7 +159,7 @@ Rust 测试共 **268 项**：
 - `.github/scripts/check_test_count.py`：让 cargo 报出全部测试可执行文件，逐个 `--list` 取数量，按位置与上表逐行对账；脚本里不写死任何数字，`--write` 刷新上表，`--selftest` 离线自检解析逻辑。
 - `.github/scripts/check_skill_zip.py`：校验 `dist/ux-extract.zip` 与 `.agents/skills/ux-extract/` 逐文件（名称与 sha256）一致；`--write` 确定性地重建。
 - `.github/scripts/check_fuzz_manifest.py`：`cargo metadata --manifest-path fuzz/Cargo.toml --locked --format-version 1`。
-- `.github/workflows/ci.yml`：只在 master 的推送和 PR 上运行，tag 的推送不重复运行（tag 指向的提交在 master 上已经测过）。双 OS `verify`（fmt / clippy `-D warnings` / test / 测试表对账及其解析自检 / release / smoke / 性能脚本冒烟与汇总表校验 / Python 门禁与反馈脚本自检）与 Rust 1.88 `msrv` job；工具链固定为 1.88，避免 `-D warnings` 被新 lint 破坏；无 `python -c` 内联，bash 与 pwsh 行为一致。
+- `.github/workflows/ci.yml`：只在 master 的推送和 PR 上运行，tag 的推送不重复运行（tag 指向的提交在 master 上已经测过）。双 OS `verify`（fmt / clippy `-D warnings` / test / 测试表对账及其解析自检 / release / smoke / 性能脚本冒烟与汇总表校验 / Python 门禁与反馈脚本自检）与 Rust 1.100 `msrv` job；工具链固定为 1.100.1，避免 `-D warnings` 被新 lint 破坏；无 `python -c` 内联，bash 与 pwsh 行为一致。
 - `.github/workflows/fuzz.yml`：用 libFuzzer 各跑 60 秒 `dsl_split` 与 `pathspec_compile`。需要 nightly 和 sanitizer 构建，所以只在 `src/`、`fuzz/` 或依赖清单变化时、手动触发或每周定时运行；两个解析器的确定性随机测试则在每次 `cargo test` 里执行。
 
 ## 8. 生效的架构决策
@@ -173,7 +173,7 @@ Rust 测试共 **268 项**：
 | A5 | 限制触顶即停，`--output-format json` 失败时 `abandon()` | 不输出误导性的部分聚合 |
 | A6 | 非 UTF-8 转码前按原始字节限流 | 避免无界 `read_to_end` 与解码膨胀二次误拒 |
 | A7 | `--list` 与正常运行共用 `validate()` | 预演与实跑看到同一套输入集与错误 |
-| A8 | MSRV 固定 1.88，两份 lock 全 `--locked` | 可复现构建，MSRV 由 CI 独立把关 |
+| A8 | MSRV 固定 1.100，两份 lock 全 `--locked` | 可复现构建，MSRV 由 CI 独立把关 |
 | A9 | 文档分散为 README / CHANGELOG / `--help` / `docs/` 两份设计，由 CI 门禁防止漂移 | 每份文档有明确读者与职责，交叉引用可机器校验 |
 
 ## 9. 文档索引

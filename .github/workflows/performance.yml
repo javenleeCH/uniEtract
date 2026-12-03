@@ -40,7 +40,7 @@ jobs:
         with:
           # The previous tag must be in the checkout for the comparison build.
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@1.100.1
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'

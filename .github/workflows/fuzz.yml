@@ -37,7 +37,7 @@ jobs:
       matrix:
         target: [dsl_split, pathspec_compile]
     env:
-      # The repository pins 1.88 with rust-toolchain.toml; cargo-fuzz needs
+      # The repository pins 1.100.1 with rust-toolchain.toml; cargo-fuzz needs
       # nightly, and this variable takes precedence over the toolchain file.
       RUSTUP_TOOLCHAIN: nightly
     steps:

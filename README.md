@@ -8,7 +8,7 @@
 
 预编译包覆盖 Linux x86_64、macOS x86_64 / arm64 和 Windows x86_64，在 [GitHub Releases](https://github.com/javenleeCH/uniEtract/releases/latest) 下载，对照 `SHA256SUMS` 校验后解压，把 `ux` 放进 PATH。具体地址与校验步骤见文末「Agent Skill」的安装块。
 
-从源码安装需要 Rust 1.88+（`rust-toolchain.toml` 已钉住 1.88.0，rustup 会自动切换）：
+从源码安装需要 Rust 1.100+（`rust-toolchain.toml` 已钉住 1.100.1，rustup 会自动切换）：
 
 ```powershell
 cargo install --path .           # 装到 ~/.cargo/bin/ux
@@ -325,7 +325,7 @@ python sample/export_cases.py        # 重建人工抽样清单 sample/CASES.md�
 python perf/bench.py                 # 性能：10 个场景，每个取 5 次中最好的一次
 ```
 
-- CI 固定 Rust 1.88，`rust-toolchain.toml` 已钉住，直接运行即可；用更新的 stable 本地通过不代表 CI 通过（有些 lint 只在 1.88 报）。
+- CI 固定 Rust 1.100.1，`rust-toolchain.toml` 钉住同一版本，直接运行即可；本机用别的版本通过不代表 CI 通过，`-D warnings` 会随工具链的新 lint 变化。
 - 改了测试数量或 `.agents/skills/` 下的文件时，刷新受控产物，CI 会逐项校验：
 
   ```powershell

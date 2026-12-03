@@ -126,13 +126,13 @@ fn run_inner(
         } else {
             crate::source::detect_format_by_extension(Some(path))
         };
-        if let Some(format) = format {
-            if let Some(object) = entry.as_object_mut() {
-                object.insert(
-                    "format".to_owned(),
-                    JsonValue::String(format.as_str().to_owned()),
-                );
-            }
+        if let Some(format) = format
+            && let Some(object) = entry.as_object_mut()
+        {
+            object.insert(
+                "format".to_owned(),
+                JsonValue::String(format.as_str().to_owned()),
+            );
         }
     }
 
