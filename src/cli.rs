@@ -45,8 +45,13 @@ AGENT CONTRACT
   empty    rc=0 with no output can mean an upstream wrote nothing; add
   --require-match to make an empty result exit 1 (code no_match)
   stdin    no paths reads stdin; an interactive stdin is rejected unless - is given
-  msys2    Git Bash / MSYS2 rewrite //a in -e to a UNC path: set
-           MSYS2_ARG_CONV_EXCL='*' or use PowerShell
+  --args-file PATH reads arguments from a file instead of the shell: one per
+           line, verbatim; blank lines and lines starting with # are skipped;
+           expanded in place, never nested, nothing after a bare -- is expanded
+  shells   arguments arrive verbatim; the shell decides what gets through.
+           bash / zsh / pwsh 7+: single-quote -e. Windows PowerShell 5.1 and
+           cmd.exe pass a literal " only as \". Git Bash / MSYS2 rewrite //a
+           to a UNC path: set MSYS2_ARG_CONV_EXCL='*'. In doubt, --args-file.
   --completions bash|zsh|fish|powershell|elvish prints a completion script
 
 PATH SPEC

@@ -6,9 +6,21 @@ use clap_complete::{Shell, generate};
 use uniextract::cli::{Cli, CompletionShell, ErrorFormat, retired_flag_hint};
 
 fn main() -> ExitCode {
+    // `--args-file` is expanded before the command line is parsed, so the
+    // arguments from the file go through the same parsing as typed ones.
+    let args = match uniextract::argsfile::expand(std::env::args_os()) {
+        Ok(args) => args,
+        Err(error) => {
+            // Nothing has been parsed yet, so `--error-format` cannot be
+            // known: like clap's own errors, this one is plain text.
+            let mut stderr = io::stderr().lock();
+            let _ = writeln!(stderr, "ux: {error}");
+            return ExitCode::from(error.exit_code());
+        }
+    };
     // `Cli::parse` exits on error itself; going through `try_parse` lets an
     // old script that still uses `-f` / `-O` be told what to type instead.
-    let mut cli = match Cli::try_parse() {
+    let mut cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(error) => {
             if let Some(hint) = retired_flag_hint(&error) {

@@ -94,10 +94,12 @@ impl CompiledStage {
         }
     }
 
-    /// Upper bound on the types this stage may produce.
+    /// Upper bound on the types this stage may produce. `re` is decided by its
+    /// pattern: capture groups make Data objects, no capture groups make Text.
     pub fn output_types(&self) -> TypeSet {
         match self {
-            Self::Jq(_) | Self::Regex(_) | Self::Check(_) => TypeSet::DATA.union(TypeSet::TEXT),
+            Self::Jq(_) | Self::Check(_) => TypeSet::DATA.union(TypeSet::TEXT),
+            Self::Regex(stage) => stage.output_types(),
             Self::XPath(_) => TypeSet::ALL,
             Self::Text | Self::Attr(_) | Self::Split(_) => TypeSet::TEXT,
             Self::Slurp | Self::Captures => TypeSet::DATA,

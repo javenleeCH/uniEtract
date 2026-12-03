@@ -50,11 +50,12 @@
 
 ## 3. 模块结构
 
-`src/lib.rs` 只把 `cli` 声明为 `pub mod`，其余模块均为 crate 内私有。
+`src/lib.rs` 只把 `cli` 与 `argsfile` 声明为 `pub mod`（后者供 `main.rs` 在解析前调用），其余模块均为 crate 内私有。
 
 | 模块 | 职责 |
 |---|---|
-| `main.rs` | 进程入口：`--completions` 短路、旧参数名（`-f` / `-O`）的指路报错、注入 TTY 状态、JSON 模式安装空 panic hook |
+| `main.rs` | 进程入口：`--args-file` 展开（解析之前）、`--completions` 短路、旧参数名（`-f` / `-O`）的指路报错、注入 TTY 状态、JSON 模式安装空 panic hook |
+| `argsfile.rs` | `--args-file PATH`：把文件里的行原位替换成参数（一行一个、`#` 注释、UTF-8 或带 BOM 的 UTF-16、不嵌套、裸 `--` 之后不展开），让参数不经过任何 shell 的引号规则 |
 | `lib.rs` | `run()` / `run_inner()` 编排、`catch_unwind` 兜底、`--list` 短路、诊断收口 |
 | `cli.rs` | `Cli` 参数定义（`--input-format` / `--output-format` / `--csv-columns` / `--key-order`，无短名）、`ValueEnum`、`validate()`、长帮助文本、`retired_flag_hint()` |
 | `error.rs` | `AppError` / `ErrorCode` / `diagnostic()` 结构化字段；`Output`（表格形状错误）按 `eval` 上报，与 `Limit` 一样 `is_fatal()` |
@@ -74,7 +75,7 @@
 ## 4. 执行模型
 
 ```
-main → Cli::parse → run(cli, stdin, stdout, stderr)
+main → --args-file 展开 → Cli::parse → run(cli, stdin, stdout, stderr)
      → Reporter::new(stderr, error_format, quiet)
      → catch_unwind(AssertUnwindSafe(run_inner))
 ```
@@ -136,13 +137,13 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 ## 7. 测试与门禁
 
-Rust 测试共 **255 项**：
+Rust 测试共 **268 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
-| `src/*` 内嵌单测 | 120 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
+| `src/*` 内嵌单测 | 129 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
 | `tests/agent.rs` | 28 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format、`--require-match`、warning 的 `path` |
-| `tests/cli.rs` | 60 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示、`--require-match`、尺寸上限边界、CSV/TSV 表头、重复 `--ns`、过滤组合、`--skip-incompatible`、多行正则、csv/tsv 输出（表头、`--csv-columns`、多出的键即停、非对象、`--with-source` 的来源列与键名冲突）、`tostring()` 的旧名、旧参数名的指路报错 |
+| `tests/cli.rs` | 64 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示、`--require-match`、尺寸上限边界、CSV/TSV 表头、重复 `--ns`、过滤组合、`--skip-incompatible`、多行正则、csv/tsv 输出（表头、`--csv-columns`、多出的键即停、非对象、`--with-source` 的来源列与键名冲突）、`tostring()` 的旧名、旧参数名的指路报错 |
 | `tests/jq_compat.rs` | 7 | jq 兼容性：核心过滤、README 对照表里的支持与不支持清单、`from_entries` 的键名口径、`debug`/`stderr` 无输出 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |
 | `tests/pathspec.rs` | 11 | `--path-spec` CLI 端到端、`captures()` 注入、`--sort-by`、`--root` 锚定 |

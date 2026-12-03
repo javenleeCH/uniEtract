@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 新增
+
+- **新增（`--args-file`）**：参数可以写进文件，由 `ux` 自己读取，shell 只经手一个路径，引号、反斜杠、`@` 都不再经过任何 shell 的解释：`ux --args-file job.args`。文件一行一个参数、原样读取，空行与 `#` 开头的行忽略，UTF-8（可带 BOM）或带 BOM 的 UTF-16；在原位展开，可与命令行上的其他参数混用（同一选项重复会报错，不会覆盖），不能嵌套，裸 `--` 之后不展开；文件读不到或编码不对是 `Usage(2)`，在读取输入前报出。直接在命令行上写时各 shell 的规则（Windows PowerShell 5.1 要把 `"` 写成 `\"`，cmd.exe 下含 `"` 的 `-e` 基本写不对，Git Bash 会改写 `//a`）写进了 README 和 `--help`。skill 把参数文件作为推荐的执行方式（工作流第 4 步给出范式，配方页给出转换规则，排障里从「引号被 shell 改坏」的症状直达解法），`ux_probe.py` 的报告新增 `args_file` 字段，并对支持它的二进制实跑一次。来源：issue #6 的讨论。
+
+### 变更
+
+- **带捕获组的 `re()` 后面接不了 `re` / `split`，现在在编译期就报错**：`re()` 有没有捕获组决定它产出对象还是文本，这一点只看模式就知道。此前 `re(r"(?<x>a)") | re(r"b")` 要等第一条记录到达才以 `eval(1)` 失败；现在在读取输入前返回 `query(2)`，报错写明 ``stage 1 `re` can only produce Data, but stage 2 `re` requires Text``。没有捕获组的 `re()` 产出文本，后面的 `re` / `split` 照常可用。
+- **`re()` 收到非文本时的报错说明实际拿到的类型**：此前一律是 `re accepts text only; use tostring() first`，照做的人会发现 `tostring()` 给出的是整个对象的紧凑 JSON，带锚点的正则匹配不上，然后静默零结果。现在写明拿到的是 Data 对象、数组、数字还是 null，说明 `tostring()` 对对象和数组的效果，并提示用 `jq(.field)` 取出字符串再匹配。来源：issue #6。
+
 ### 工程
 
 - **去掉重复的 CI 运行**：此前提交推到 master 之后再推它的 tag，同一个提交会让 CI 和 Performance 各运行两次。现在 CI 只在 master 的推送和 PR 上运行；Performance 在提交已经打了 tag 时跳过 master 那一次，由 tag 的推送触发的那一次负责测量和记录。每个提交仍然完整测量一次。

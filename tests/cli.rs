@@ -1486,8 +1486,103 @@ fn text_is_an_undocumented_spelling_of_tostring() {
         .code(1)
         .get_output()
         .clone();
+    let stderr = text(&output.stderr);
     assert!(
-        text(&output.stderr).contains("use tostring() first"),
+        stderr.contains("got a Data object") && stderr.contains("jq(.field)"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn a_capturing_re_cannot_feed_a_text_stage() {
+    // Decided while the pipeline is compiled: exit 2 and the `query` code, with
+    // the message naming both stages, before stdin is read.
+    let output = ux()
+        .args([
+            "--input-format",
+            "text",
+            "-e",
+            r#"re(r"(?<x>a)") | re(r"b")"#,
+        ])
+        .write_stdin("a")
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("can only produce Data, but stage 2 `re` requires Text"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn args_file_passes_arguments_through_without_a_shell() {
+    // Quotes and backslashes in the file reach the pipeline exactly as
+    // written: no shell sits between the file and the argument parser.
+    let dir = tempdir().unwrap();
+    let args = dir.path().join("job.args");
+    std::fs::write(
+        &args,
+        "--input-format\ntext\n-e\nre(r\"native (?<k>\\w+)\") | jq(.k)\n# output\n--output-format\njsonl\n",
+    )
+    .unwrap();
+    let output = ux()
+        .arg("--args-file")
+        .arg(&args)
+        .write_stdin("native heap")
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(text(&output.stdout), "\"heap\"\n");
+}
+
+#[test]
+fn args_file_expands_in_place() {
+    // The file's flags come where the option was; the path typed after it
+    // still follows them.
+    let dir = tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+    let args = dir.path().join("list.args");
+    std::fs::write(&args, "--list\n--no-stdin\n").unwrap();
+    let output = ux()
+        .arg("--args-file")
+        .arg(&args)
+        .arg(dir.path().join("a.txt"))
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert!(text(&output.stdout).contains("a.txt"), "{output:?}");
+}
+
+#[test]
+fn args_file_problems_are_usage_errors_before_any_input() {
+    let output = ux()
+        .args(["--args-file", "nowhere.args"])
+        .write_stdin("{}")
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(
+        text(&output.stderr).contains("ux: --args-file nowhere.args: cannot read"),
+        "{output:?}"
+    );
+
+    let dir = tempdir().unwrap();
+    let args = dir.path().join("nested.args");
+    std::fs::write(&args, "--args-file\nother.args\n").unwrap();
+    let output = ux()
+        .arg("--args-file")
+        .arg(&args)
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(
+        text(&output.stderr).contains("may not be nested"),
         "{output:?}"
     );
 }

@@ -6,7 +6,7 @@
 ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 ```
 
-`-e` / `--extract` 是必填项，唯一例外是 `--list` 与 `--completions`。管道表达式必须是**一个参数**，用引号包住；`|` 在括号深度为 0 且不在字符串内时才切分阶段，因此 `jq(.a | .b)` 不会误拆。阶段参数支持 `r"..."` / `r#"..."#` 原始字符串与 `\n \r \t \\ \' \"` 六种转义。DSL 括号嵌套上限 128 层，超限报 `query`（退出 2）。
+`-e` / `--extract` 是必填项，唯一例外是 `--list` 与 `--completions`。管道表达式必须是**一个参数**；`|` 在括号深度为 0 且不在字符串内时才切分阶段，因此 `jq(.a | .b)` 不会误拆。阶段参数支持 `r"..."` / `r#"..."#` 原始字符串与 `\n \r \t \\ \' \"` 六种转义。DSL 括号嵌套上限 128 层，超限报 `query`（退出 2）。不想和 shell 的引号规则打交道时，把全部参数写进文件用 `--args-file PATH` 传入，见下表。
 
 ## 关键参数
 
@@ -26,6 +26,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `--sort-by CAPTURE[:num]` | 按 path-spec 命名捕获排序；`CAPTURE` 字符串、`CAPTURE:num` 数值；捕获名必须是 spec 会产出的，否则 `Usage(2)` |
 | `--list`, `--dry-run` | 只输出输入集 JSONL，不读文件内容；每行带 `type`/`path`（及 path-spec 的 `captures`），并追加 `format`（仅当格式可由 `--input-format` 或扩展名确定；内容无关提示） |
 | `--completions SHELL` | bash / zsh / fish / powershell / elvish |
+| `--args-file PATH` | 从文件读参数，shell 只经手一个路径：一行一个参数、原样读取，空行与 `#` 开头的行忽略；UTF-8（可带 BOM）或带 BOM 的 UTF-16。在原位展开，可与命令行参数混用（同一选项重复会报 `cannot be used multiple times`，不会覆盖）；不能嵌套，裸 `--` 之后不展开；读不到或编码不对是 `Usage(2)`。含 `"`、`\`、`//` 的参数优先用它 |
 | `--error-format` | `text`（默认）\| `json` |
 | `--quiet`, `--silent` | 只压**非结果影响** warning，错误照常输出；结果影响 warning（跳文件/空文件/没命中/零匹配）照出，JSON 带 `"category":"result_set"` |
 | `--require-match` | 没有任何结果时退出 1（`code: no_match`），不区分原因；`--list` 清单为空同样退出 1。输入来自管道、或空结果必须算失败时使用 |
@@ -128,7 +129,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 - CSV 字段一律字符串，数值比较前用 `jq(.n |= tonumber)`。
 - `regex` crate 无回溯引用、无 lookaround。
 - `jq()` 阶段由 jaq 求值，不是完整的 jq：没有 `input` / `inputs`、`@csv` / `@tsv`、`$ENV`（`env` 可用）；`from_entries` 只认 `key` / `value`；`debug` / `stderr` 不产生任何输出；对象键按字典序输出，需要别的顺序时用 `--key-order`；字符串结果是文本值，`--output-format text` 下不带引号。完整清单见 README 的「`jq()` 阶段与 jq 的差异」。
-- Windows Git Bash / MSYS2 会把 `-e` 里的 `//a`、`//b:book` 当 UNC 路径改写。执行前设 `MSYS2_ARG_CONV_EXCL='*'` 或改用 PowerShell。
+- Shell 会改写参数：bash / zsh / pwsh 7+ 用单引号包住 `-e`；Windows PowerShell 5.1 不转义 `"`，要写成 `\"`，否则报 `invalid pipeline at byte 0`；cmd.exe 把 `\"` 当引号结束，后面的 `<`、`|` 成了重定向，含 `"` 的 `-e` 基本写不对；Windows Git Bash / MSYS2 会把 `-e` 里的 `//a`、`//b:book` 改写成 UNC 路径（设 `MSYS2_ARG_CONV_EXCL='*'`）。拿不准就用 `--args-file`，参数不经过任何 shell。
 - `--skip-incompatible` 只判断首阶段与源文件类型，阶段链中段的类型不匹配仍是错误。
 - 默认 64 KiB 输出缓冲；长驻管道（如 `tail -f`）务必加 `--line-buffered`。
 

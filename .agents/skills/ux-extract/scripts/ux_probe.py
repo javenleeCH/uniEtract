@@ -5,6 +5,8 @@ Prints a single JSON report and exits 0 only when the binary is usable:
   - resolves the executable (PATH first, then a local cargo build)
   - reads --version and checks the long-help sections
   - runs one tiny JSONL extraction and asserts stdout/stderr separation
+  - when the binary documents --args-file, runs the same extraction from an
+    argument file (the skill's recommended form) and reports `args_file`
 
 No user data is read. Invoke without a shell; all subprocess calls use argv.
 """
@@ -13,9 +15,11 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HELP_SECTIONS = ("STAGES", "AGENT CONTRACT", "PATH SPEC", "ROADMAP", "EXAMPLES")
+MINIMAL_PIPELINE = ["--error-format", "json", "--input-format", "jsonl", "--output-format", "text", "-e", "jq(.id)"]
 
 
 def resolve_ux():
@@ -90,11 +94,7 @@ def main():
         print(json.dumps(report, ensure_ascii=False))
         return 1
 
-    code, stdout, stderr = run(
-        exe,
-        ["--error-format", "json", "--input-format", "jsonl", "--output-format", "text", "-e", "jq(.id)"],
-        b'{"id":1}\n',
-    )
+    code, stdout, stderr = run(exe, MINIMAL_PIPELINE, b'{"id":1}\n')
     report["contract"] = {
         "exit_code": code,
         "stdout": stdout,
@@ -104,6 +104,21 @@ def main():
         report["error"] = "minimal stdout/stderr contract check failed"
         print(json.dumps(report, ensure_ascii=False))
         return 1
+
+    # The recommended form: the same arguments read from a file, so no shell
+    # touches the quotes. A binary that predates --args-file reports false and
+    # is still usable through the inline form.
+    report["args_file"] = "--args-file" in help_text
+    if report["args_file"]:
+        with tempfile.TemporaryDirectory() as folder:
+            job = Path(folder) / "job.args"
+            job.write_text("\n".join([*MINIMAL_PIPELINE, "-"]) + "\n", encoding="utf-8")
+            code, stdout, stderr = run(exe, ["--args-file", str(job)], b'{"id":2}\n')
+        if code != 0 or stdout != "2\n" or stderr != "":
+            report["ok"] = False
+            report["error"] = "--args-file is documented but did not reproduce the inline result"
+            print(json.dumps(report, ensure_ascii=False))
+            return 1
 
     report["ok"] = True
     print(json.dumps(report, ensure_ascii=False))

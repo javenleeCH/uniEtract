@@ -1,3 +1,4 @@
+pub mod argsfile;
 pub mod cli;
 mod diagnostic;
 mod discover;

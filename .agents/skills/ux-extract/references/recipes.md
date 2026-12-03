@@ -1,11 +1,34 @@
 # ux 抽取配方
 
+## 推荐写法：参数文件
+
+Agent 执行时把命令写成参数文件再交给 `ux`，不经过任何 shell 的引号规则，bash、pwsh、PowerShell 5.1、cmd.exe 下结果一致：
+
+```text
+# job.args：一行一个参数，# 开头的行是注释
+--error-format
+json
+--input-format
+jsonl
+--output-format
+text
+-e
+jq(select(.level == "ERROR") | .id)
+app.jsonl
+```
+
+```powershell
+ux --args-file job.args
+```
+
+下面的配方为了易读都写成一行。执行时机械转换即可：每个参数各占一行，`-e` 整体是一个参数、原样照抄，不加任何转义。文件里和命令行上不要重复同一个选项；`ux --args-file job.args extra.log` 可以追加输入。
+
 ## 约定
 
-- `-e` 始终作为**一个带引号的参数**；PowerShell 与 bash 都用单引号最省事。
+- 一行形式的 `-e` 是**一个参数**，手敲时 PowerShell 7+ 与 bash 用单引号包住。含 `"`、`\`、`//`，或 shell 是 PowerShell 5.1 / cmd.exe / Git Bash 时，一律改用上面的参数文件。
 - 示例中的文件名按实际输入替换。先跑 `ux --list` 确认输入集。
 - Agent / CI 场景统一加 `--error-format json`；无人值守再加 `--no-stdin`（此时必须给出文件路径）。
-- Windows Git Bash / MSYS2 执行含 `//` 的 XPath 前设 `MSYS2_ARG_CONV_EXCL='*'`，或直接用 PowerShell。
+- Windows Git Bash / MSYS2 执行含 `//` 的 XPath：用 `--args-file`，或先设 `MSYS2_ARG_CONV_EXCL='*'`，或直接用 PowerShell。
 
 ## JSON / JSONL
 

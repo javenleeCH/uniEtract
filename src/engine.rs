@@ -218,6 +218,27 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_capturing_re_feeding_a_text_stage() {
+        // Whether `re` makes objects or text follows from its pattern, so this
+        // chain is known to be impossible before any input is read, instead of
+        // failing on the first record.
+        let error = compile(r#"re(r"(?<x>a)") | re(r"b")"#, InputFormat::Text)
+            .err()
+            .unwrap();
+        assert_eq!(error.exit_code(), 2);
+        assert!(
+            error
+                .to_string()
+                .contains("stage 1 `re` can only produce Data, but stage 2 `re` requires Text"),
+            "{error}"
+        );
+        assert!(compile(r#"re(r"(?<x>a)") | split(r",")"#, InputFormat::Text).is_err());
+        // Without capture groups the match is text, and jq takes either kind.
+        assert!(compile(r#"re(r"a") | re(r"b")"#, InputFormat::Text).is_ok());
+        assert!(compile(r#"re(r"(?<x>a)") | jq(.x) | re(r"b")"#, InputFormat::Text).is_ok());
+    }
+
+    #[test]
     fn accepts_possibly_compatible_chains() {
         assert!(compile("jq(.) | re(r\"a\")", InputFormat::Json).is_ok());
         assert!(compile("slurp() | jq(length)", InputFormat::Jsonl).is_ok());
