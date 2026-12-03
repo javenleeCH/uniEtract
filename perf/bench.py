@@ -271,8 +271,14 @@ def against_baseline(baseline, candidate, chosen, runs, root):
                     elapsed, code = one_run(binary, args, stdin, root, sink, errors)
                     check_exit(binary, args, code, errors)
                     bucket.append(elapsed)
-            base = size / 1e6 / min(base_times)
-            cand = size / 1e6 / min(cand_times)
+            # Throughput in the unit that suits the scenario: the directory
+            # tree is counted in files, everything else in megabytes of input.
+            def rate(seconds):
+                if scenario["name"] == FILES_SCENARIO:
+                    return scenario["records"] / min(seconds)
+                return size / 1e6 / min(seconds)
+
+            base, cand = rate(base_times), rate(cand_times)
             changes.append((scenario["name"], base, cand, cand / base - 1 if base else 0.0))
             candidate_rows.append(
                 result_row(scenario, size, min(cand_times), statistics.median(cand_times)))
@@ -308,14 +314,14 @@ def report_changes(changes, base_version, cand_version, markdown):
         print("|---|---:|---:|---:|")
         for name, base, cand, change in changes:
             unit = "文件/秒" if name == FILES_SCENARIO else "MB/s"
-            print(f"| `{name}` | {base:,.0f} {unit} | {cand:,.0f} {unit} | {change:+.1%} |")
+            print(f"| `{name}` | {base:,.1f} {unit} | {cand:,.1f} {unit} | {change:+.1%} |")
         return
     print(f"\nA/B on one machine, {len(changes)} scenario{'' if len(changes) == 1 else 's'}, alternating runs")
     print(f"  baseline {base_version}, candidate {cand_version}")
     print(f"  {'scenario':<20} {'baseline':>14} {'candidate':>14} {'change':>8}")
     for name, base, cand, change in changes:
         unit = "files/s" if name == FILES_SCENARIO else "MB/s"
-        print(f"  {name:<20} {base:>10,.0f} {unit:<3} {cand:>10,.0f} {unit:<3} {change:>+8.1%}")
+        print(f"  {name:<20} {base:>12,.1f} {unit:<3} {cand:>12,.1f} {unit:<3} {change:>+8.1%}")
 
 
 # ---------------------------------------------------------------- records
