@@ -27,6 +27,9 @@ Options:
       --csv-columns <COLUMNS>
           Column order for --output-format csv|tsv, as a comma-separated list. Keys outside the list are dropped and missing keys are left empty; without it the header is the first record's keys
 
+      --key-order <KEYS>
+          For --output-format jsonl|json: write the listed keys of each result first, in this order; other keys follow in lexicographic order. Nested objects are not affected
+
       --text-mode <TEXT_MODE>
           Read text as lines or as one raw document
           
@@ -159,6 +162,7 @@ INPUT / OUTPUT
   --csv-columns; a record with a key outside the header stops the run (eval, 1).
   --with-source adds source_path/source_line/source_record columns in front
   of them (and source_captures with --path-spec).
+  JSON output sorts object keys; --key-order id,name writes those keys first.
 
 AGENT CONTRACT
   stdout   data only; --list writes a JSONL inventory of the inputs instead

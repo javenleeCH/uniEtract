@@ -220,6 +220,9 @@ CASES = [
          stdout="source_path,source_line,source_record,n\n"
                 "sample/basic/events.jsonl,1,1,1\nsample/basic/events.jsonl,2,2,2\n"
                 "sample/basic/events.jsonl,3,3,3\n"),
+    case("cli/json-key-order",
+         ["--input-format", "jsonl", "--key-order", "level,n", "-e", "jq(.)", S + "basic/events.jsonl"],
+         stdout='{"level":"INFO","n":1}\n{"level":"ERROR","n":2}\n{"level":"INFO","n":3}\n'),
     case("cli/retired-flags-point-forward",
          ["-f", "jsonl", "-e", "jq(.)", S + "basic/events.jsonl"],
          rc=2, stdout="", stderr_contains=["was removed", "--input-format"]),

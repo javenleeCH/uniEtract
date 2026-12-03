@@ -35,6 +35,7 @@ INPUT / OUTPUT
   --csv-columns; a record with a key outside the header stops the run (eval, 1).
   --with-source adds source_path/source_line/source_record columns in front
   of them (and source_captures with --path-spec).
+  JSON output sorts object keys; --key-order id,name writes those keys first.
 
 AGENT CONTRACT
   stdout   data only; --list writes a JSONL inventory of the inputs instead
@@ -127,9 +128,20 @@ pub struct Cli {
     #[arg(
         long = "csv-columns",
         value_name = "COLUMNS",
-        value_parser = parse_csv_columns
+        value_parser = parse_name_list
     )]
-    pub csv_columns: Option<ColumnList>,
+    pub csv_columns: Option<NameList>,
+
+    /// For --output-format jsonl|json: write the listed keys of each result
+    /// first, in this order; other keys follow in lexicographic order. Nested
+    /// objects are not affected
+    #[arg(
+        long = "key-order",
+        value_name = "KEYS",
+        value_parser = parse_name_list
+    )]
+    pub key_order: Option<NameList>,
+
     /// Read text as lines or as one raw document
     #[arg(long, value_enum, default_value_t = TextMode::Lines)]
     pub text_mode: TextMode,
@@ -357,6 +369,23 @@ impl Cli {
                 "--csv-columns lists `{column}`, but --with-source adds the source columns itself, in front of the data columns; list data columns only"
             )));
         }
+        // --key-order orders the keys of each JSON result. A table has
+        // --csv-columns for that, and a result wrapped by --with-source has
+        // only `value` and `source` as its keys, so the option would do nothing.
+        if let Some(order) = &self.key_order {
+            if self.output_format.is_table() {
+                return Err(AppError::Usage(
+                    "--key-order orders the keys of JSON output; for the columns of a table use --csv-columns"
+                        .to_owned(),
+                ));
+            }
+            if self.with_source {
+                return Err(AppError::Usage(format!(
+                    "--key-order and --with-source cannot be combined: --with-source wraps every result as {{value, source}}, so `{}` is not a key of the result",
+                    order.0[0]
+                )));
+            }
+        }
         if self
             .paths
             .iter()
@@ -458,27 +487,28 @@ impl OutputMode {
     }
 }
 
-/// `--csv-columns a,b,c`, parsed as one argument. A newtype rather than a bare
-/// `Vec`, which clap would treat as a repeatable option of single columns.
+/// A comma-separated list of names, parsed as one argument (--csv-columns,
+/// --key-order). A newtype rather than a bare `Vec`, which clap would treat as
+/// a repeatable option of single names.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ColumnList(pub Vec<String>);
+pub struct NameList(pub Vec<String>);
 
-/// The columns must be distinct and non-empty.
-pub fn parse_csv_columns(value: &str) -> Result<ColumnList, String> {
-    let mut columns: Vec<String> = Vec::new();
-    for (index, column) in value.split(',').enumerate() {
-        if column.is_empty() {
+/// The names must be distinct and non-empty.
+pub fn parse_name_list(value: &str) -> Result<NameList, String> {
+    let mut names: Vec<String> = Vec::new();
+    for (index, name) in value.split(',').enumerate() {
+        if name.is_empty() {
             return Err(format!(
-                "column {} is empty; write a comma-separated list such as id,name",
+                "name {} is empty; write a comma-separated list such as id,name",
                 index + 1
             ));
         }
-        if columns.iter().any(|seen| seen == column) {
-            return Err(format!("duplicate column `{column}`"));
+        if names.iter().any(|seen| seen == name) {
+            return Err(format!("duplicate name `{name}`"));
         }
-        columns.push(column.to_owned());
+        names.push(name.to_owned());
     }
-    Ok(ColumnList(columns))
+    Ok(NameList(names))
 }
 
 /// The retired spellings are not arguments of the command any more, so they
@@ -830,7 +860,7 @@ mod tests {
         assert_eq!(cli.output_format, OutputMode::Csv);
         assert_eq!(
             cli.csv_columns,
-            Some(ColumnList(vec![
+            Some(NameList(vec![
                 "b".to_owned(),
                 "a".to_owned(),
                 "b2".to_owned()
@@ -842,11 +872,11 @@ mod tests {
     #[test]
     fn csv_columns_are_checked_before_any_input_is_read() {
         for (value, complaint) in [
-            ("", "column 1 is empty"),
-            ("a,,b", "column 2 is empty"),
-            ("a,b,a", "duplicate column `a`"),
+            ("", "name 1 is empty"),
+            ("a,,b", "name 2 is empty"),
+            ("a,b,a", "duplicate name `a`"),
         ] {
-            let error = parse_csv_columns(value).unwrap_err();
+            let error = parse_name_list(value).unwrap_err();
             assert!(error.contains(complaint), "{value}: {error}");
             let error = Cli::try_parse_from([
                 "ux",
@@ -947,6 +977,53 @@ mod tests {
             .validate()
             .is_ok()
         );
+    }
+
+    #[test]
+    fn key_order_is_for_json_results_only() {
+        let cli = parse(&[
+            "ux",
+            "--output-format",
+            "json",
+            "--key-order",
+            "id,name",
+            "-e",
+            "tostring()",
+        ]);
+        assert_eq!(
+            cli.key_order,
+            Some(NameList(vec!["id".to_owned(), "name".to_owned()]))
+        );
+        assert!(cli.validate().is_ok());
+
+        // A table has --csv-columns for its columns.
+        for mode in ["csv", "tsv"] {
+            let cli = parse(&[
+                "ux",
+                "--output-format",
+                mode,
+                "--key-order",
+                "id",
+                "-e",
+                "tostring()",
+            ]);
+            let error = cli.validate().unwrap_err();
+            assert_eq!(error.exit_code(), 2, "{mode}");
+            assert!(error.to_string().contains("--csv-columns"), "{error}");
+        }
+
+        // A result wrapped by --with-source has only `value` and `source`.
+        let cli = parse(&[
+            "ux",
+            "--with-source",
+            "--key-order",
+            "id",
+            "-e",
+            "tostring()",
+        ]);
+        let error = cli.validate().unwrap_err();
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("--with-source"), "{error}");
     }
 
     #[test]

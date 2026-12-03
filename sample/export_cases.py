@@ -79,6 +79,7 @@ NOTES = {
     "cli/csv-extra-key-stops-the-run": "第 3 条记录多出 `extra` 键：rc=1，前两行保留，后面的输入不再读；诊断是 `code:eval`、`stage:csv`。静默丢列是不允许的。",
     "cli/csv-non-object-is-an-error": "标量不能成行：rc=1、stdout 空、stderr 点明 `needs an object, got a number`，并提示用 `jq({column: .})` 整形。",
     "cli/csv-with-source": "`--with-source` 配 csv 时在每行最前面加 `source_path`、`source_line`、`source_record` 三列；核对路径与命令里写的一致、行号和记录号逐行递增。",
+    "cli/json-key-order": "对象键默认按字典序输出；`--key-order level,n` 把列出的键按给定顺序排到最前（`level` 在 `n` 之前）。核对三行的键顺序。",
     "cli/retired-flags-point-forward": "旧的 `-f` 已删除：rc=2，stderr 说明它被移除并给出 `--input-format`，而不是一句 `unexpected argument`。",
     "cli/text-stage-still-accepted": "旧写法 `text()` 仍然可用，它是 `tostring()` 的无文档别名，输出与 `tostring()` 完全相同。",
     # discover/
@@ -299,7 +300,7 @@ def render(cases):
     add("- 编码与输入卫生：12–16、23–27")
     add("- 错误与边界契约：22、25、26、39、40、41（尤其 41 必须看到 rc=2 而不是进程崩溃）")
     add("- HTML 树形：28–32；命名空间：05、33–35")
-    add("- 聚合与输出：36–41；csv/tsv 输出与旧参数名：42–50；文件发现确定性：51–54")
+    add("- 聚合与输出：36–41；csv/tsv 输出、键序与旧参数名：42–51；文件发现确定性：52–55")
     add("")
     add("## 3. 用例总览")
     add("")

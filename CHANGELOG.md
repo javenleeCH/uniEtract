@@ -7,6 +7,8 @@
 - **新增（性能记录）**：`perf/bench.py` 在确定性输入上端到端测量 release 二进制，覆盖 10 个场景（JSON 进出、两次阶段转换、重组、过滤、CSV 输出、来源包装、`slurp()` 聚合、文本正则、CSV 解析、目录发现），每个场景取 5 次中最好的一次。记录按「版本@来源」保存在 `perf/results/`，汇总表是 `docs/performance.md`，由 CI 保证不过期。
 - **新增（GitHub Actions 上的性能测试）**：`.github/workflows/performance.yml` 在每次推送、PR 和打 tag 时完整测量。CI 机器每次的快慢差别很大，单次的数字说明不了改动的影响，所以它在同一个任务里构建上一个版本与当前版本，让两个二进制交替运行；当前版本慢超过 20% 时失败。打 tag 时把记录以来源 `github-ubuntu-latest` 提交回 master，每个版本一条，因此各版本之间可以直接比较；也可手动指定一个已有的 tag 补录。本机测得的记录以来源 `local` 区分存放，与 CI 的记录不混在一起。仓库里此前没有任何性能测试。
 
+- **新增（`--key-order`）**：JSON 和 JSONL 输出默认把对象键按字典序排列，这一点保持不变（让它像 jq 那样保留书写顺序的方案会让吞吐量下降一成以上，实测后放弃）。需要别的顺序时，`--key-order id,name` 把列出的键按给定顺序排在每条结果的最前，其余键仍按字典序跟在后面，嵌套对象不受影响；聚合成数组的输出同样适用。参数只在指定时生效：不传时走原来的输出路径，同机交替对比 10 个场景，差值都在测量波动范围内。与 `--with-source` 同用、或用于表格输出（表格请用 `--csv-columns`）时返回 `Usage(2)`。
+
 ### 变更
 
 - **空结果的警告写出补救办法**：`no input files matched`、`no input files left after --fuzzy/--path-regex filtering`、`processed N file(s), 0 results` 三条警告的末尾现在都会写明 `add --require-match to make an empty result fail`。此前空结果返回 0，警告里又没有行动指引，在 CI 里看起来和成功没有区别。退出码的约定不变，空结果是否失败仍然由 `--require-match` 决定。已经指定 `--require-match` 时警告不再重复提示。来源：一位 Agent 用户的反馈，它把「给了空目录却返回 0」当成缺陷上报。

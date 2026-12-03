@@ -1,5 +1,7 @@
 use std::io::{BufWriter, Write};
 
+use serde::Serialize;
+use serde::ser::{SerializeMap, SerializeSeq};
 use serde_json::{Map, Value as JsonValue};
 
 use crate::cli::OutputMode;
@@ -21,6 +23,9 @@ pub struct OutputOptions {
     /// Fixed column list for the table formats (`--csv-columns`). Empty means
     /// the header is taken from the first record.
     pub csv_columns: Vec<String>,
+    /// Keys of `--key-order`: written first, in this order, for the JSON
+    /// formats. Empty keeps the plain, lexicographic encoding.
+    pub key_order: Vec<String>,
     /// `--path-spec` is in use: the table formats then carry a
     /// `source_captures` column next to the other source columns.
     pub source_captures: bool,
@@ -88,7 +93,28 @@ impl<'writer> OutputSink<'writer> {
             self.aggregate.push(value);
             return Ok(());
         }
-        write_json_line(&mut self.writer, &value, false)?;
+        self.write_result(&value)
+    }
+
+    /// One JSONL result. Without --key-order this is the plain encoding of
+    /// the value, unchanged from before the option existed; with it, the
+    /// keys of an object come first in the order the caller gave.
+    fn write_result(&mut self, value: &JsonValue) -> Result<(), AppError> {
+        if self.options.key_order.is_empty() {
+            return write_json_line(&mut self.writer, value, false);
+        }
+        let encoded = match value {
+            JsonValue::Object(object) => encode(
+                &OrderedObject {
+                    object,
+                    order: &self.options.key_order,
+                },
+                false,
+            )?,
+            other => encode(other, false)?,
+        };
+        self.writer.write_all(&encoded)?;
+        self.writer.write_all(b"\n")?;
         self.flush_if_line_buffered()
     }
 
@@ -243,8 +269,21 @@ impl<'writer> OutputSink<'writer> {
 
     pub fn finish(&mut self) -> Result<(), AppError> {
         if self.mode == OutputMode::Json && !self.abandoned {
-            let value = JsonValue::Array(std::mem::take(&mut self.aggregate));
-            write_json_line(&mut self.writer, &value, !self.options.compact)?;
+            let results = std::mem::take(&mut self.aggregate);
+            if self.options.key_order.is_empty() {
+                let value = JsonValue::Array(results);
+                write_json_line(&mut self.writer, &value, !self.options.compact)?;
+            } else {
+                let encoded = encode(
+                    &OrderedResults {
+                        results: &results,
+                        order: &self.options.key_order,
+                    },
+                    !self.options.compact,
+                )?;
+                self.writer.write_all(&encoded)?;
+                self.writer.write_all(b"\n")?;
+            }
         }
         // With --csv-columns the schema is known without any record, so an
         // empty result is still a readable (header-only) table.
@@ -319,18 +358,69 @@ fn encode_row<'a>(fields: impl Iterator<Item = &'a str>, mode: OutputMode) -> Ve
     line
 }
 
+/// An object written with the keys of `--key-order` first, in that order;
+/// the keys it does not name follow in the map's own (lexicographic) order.
+/// Serialising through this wrapper keeps serde_json's formatting, compact
+/// or pretty, and costs nothing unless the option is given.
+struct OrderedObject<'a> {
+    object: &'a Map<String, JsonValue>,
+    order: &'a [String],
+}
+
+impl Serialize for OrderedObject<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.object.len()))?;
+        for key in self.order {
+            if let Some(value) = self.object.get(key) {
+                map.serialize_entry(key, value)?;
+            }
+        }
+        for (key, value) in self.object {
+            if !self.order.iter().any(|listed| listed == key) {
+                map.serialize_entry(key, value)?;
+            }
+        }
+        map.end()
+    }
+}
+
+/// The `--output-format json` array with every object element ordered.
+struct OrderedResults<'a> {
+    results: &'a [JsonValue],
+    order: &'a [String],
+}
+
+impl Serialize for OrderedResults<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut sequence = serializer.serialize_seq(Some(self.results.len()))?;
+        for value in self.results {
+            match value {
+                JsonValue::Object(object) => sequence.serialize_element(&OrderedObject {
+                    object,
+                    order: self.order,
+                })?,
+                other => sequence.serialize_element(other)?,
+            }
+        }
+        sequence.end()
+    }
+}
+
+fn encode<T: Serialize>(value: &T, pretty: bool) -> Result<Vec<u8>, AppError> {
+    let encoded = if pretty {
+        serde_json::to_vec_pretty(value)
+    } else {
+        serde_json::to_vec(value)
+    };
+    encoded.map_err(|error| AppError::Runtime(format!("cannot serialize output: {error}")))
+}
+
 fn write_json_line(
     writer: &mut dyn Write,
     value: &JsonValue,
     pretty: bool,
 ) -> Result<(), AppError> {
-    let encoded = if pretty {
-        serde_json::to_vec_pretty(value)
-    } else {
-        serde_json::to_vec(value)
-    }
-    .map_err(|error| AppError::Runtime(format!("cannot serialize output: {error}")))?;
-    writer.write_all(&encoded)?;
+    writer.write_all(&encode(value, pretty)?)?;
     // Output newlines are always LF, independent of the platform.
     writer.write_all(b"\n")?;
     Ok(())
@@ -742,5 +832,96 @@ mod tests {
         );
         // No results: the whole header is still known.
         assert_eq!(run(&[]), "source_path,source_line,source_record,id,n\n");
+    }
+
+    fn encode_json(mode: OutputMode, options: OutputOptions, records: &[JsonValue]) -> String {
+        let mut bytes = Vec::new();
+        let mut sink = OutputSink::new(&mut bytes, mode, false, options);
+        for record in records {
+            sink.emit(Item::new(Value::Data(record.clone()), Origin::default()))
+                .unwrap();
+        }
+        sink.finish().unwrap();
+        drop(sink);
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn key_order_puts_the_listed_keys_first_and_keeps_the_rest_sorted() {
+        let order = |keys: &[&str]| OutputOptions {
+            key_order: keys.iter().map(|key| (*key).to_owned()).collect(),
+            ..OutputOptions::default()
+        };
+        let records = [json!({"m": 3, "z": 1, "a": 2, "b": {"y": 1, "x": 2}})];
+        assert_eq!(
+            encode_json(OutputMode::Jsonl, order(&["z", "a"]), &records),
+            "{\"z\":1,\"a\":2,\"b\":{\"x\":2,\"y\":1},\"m\":3}\n"
+        );
+        // Every key listed: exactly that order.
+        assert_eq!(
+            encode_json(OutputMode::Jsonl, order(&["m", "b", "z", "a"]), &records),
+            "{\"m\":3,\"b\":{\"x\":2,\"y\":1},\"z\":1,\"a\":2}\n"
+        );
+        // A listed key a record does not have is skipped.
+        assert_eq!(
+            encode_json(
+                OutputMode::Jsonl,
+                order(&["missing", "a"]),
+                &[json!({"b": 1, "a": 0})]
+            ),
+            "{\"a\":0,\"b\":1}\n"
+        );
+        // A result that is not an object is written as it is.
+        assert_eq!(
+            encode_json(
+                OutputMode::Jsonl,
+                order(&["a"]),
+                &[json!([1, "x"]), json!(null)]
+            ),
+            "[1,\"x\"]\nnull\n"
+        );
+    }
+
+    #[test]
+    fn key_order_reaches_the_json_array_in_both_layouts() {
+        let order = || OutputOptions {
+            key_order: vec!["z".to_owned(), "a".to_owned()],
+            ..OutputOptions::default()
+        };
+        let records = [json!({"a": 2, "z": 1}), json!(7)];
+        assert_eq!(
+            encode_json(
+                OutputMode::Json,
+                OutputOptions {
+                    compact: true,
+                    ..order()
+                },
+                &records
+            ),
+            "[{\"z\":1,\"a\":2},7]\n"
+        );
+        // Pretty printing is serde_json's own, only the key order differs.
+        assert_eq!(
+            encode_json(OutputMode::Json, order(), &records),
+            "[\n  {\n    \"z\": 1,\n    \"a\": 2\n  },\n  7\n]\n"
+        );
+    }
+
+    #[test]
+    fn without_key_order_the_encoding_is_unchanged() {
+        // The option must not touch the default path: the same bytes come out
+        // whether it is absent or lists the keys in their default order.
+        let records = [json!({"z": 1, "a": 2}), json!({"b": 1, "a": 0})];
+        let plain = encode_json(OutputMode::Jsonl, OutputOptions::default(), &records);
+        let sorted = encode_json(
+            OutputMode::Jsonl,
+            OutputOptions {
+                key_order: vec!["a".to_owned(), "b".to_owned(), "z".to_owned()],
+                ..OutputOptions::default()
+            },
+            &records,
+        );
+        assert_eq!(plain, "{\"a\":2,\"z\":1}\n{\"a\":0,\"b\":1}\n");
+        assert_eq!(sorted, plain);
     }
 }

@@ -1717,6 +1717,89 @@ fn with_source_adds_leading_columns_to_tables() {
 }
 
 #[test]
+fn key_order_writes_the_listed_keys_first() {
+    // The default keeps every object in lexicographic key order; the option
+    // is the way to choose another order without a cost for anyone else.
+    let input = "{\"m\":3,\"z\":1,\"a\":2}\n";
+    let plain = ux()
+        .args(["--input-format", "jsonl", "-e", "jq(.)"])
+        .write_stdin(input)
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(
+        String::from_utf8_lossy(&plain.stdout),
+        "{\"a\":2,\"m\":3,\"z\":1}\n"
+    );
+
+    let ordered = ux()
+        .args([
+            "--input-format",
+            "jsonl",
+            "--key-order",
+            "z,m",
+            "-e",
+            "jq(.)",
+        ])
+        .write_stdin(input)
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert!(ordered.stderr.is_empty(), "{ordered:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&ordered.stdout),
+        "{\"z\":1,\"m\":3,\"a\":2}\n"
+    );
+
+    // The array output follows suit, pretty or compact.
+    for (extra, expected) in [
+        (vec!["--compact"], "[{\"z\":1,\"m\":3,\"a\":2}]\n"),
+        (
+            vec![],
+            "[\n  {\n    \"z\": 1,\n    \"m\": 3,\n    \"a\": 2\n  }\n]\n",
+        ),
+    ] {
+        let output = ux()
+            .args([
+                "--input-format",
+                "jsonl",
+                "--output-format",
+                "json",
+                "--key-order",
+                "z,m",
+            ])
+            .args(extra)
+            .arg("-e")
+            .arg("jq(.)")
+            .write_stdin(input)
+            .assert()
+            .success()
+            .get_output()
+            .clone();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    }
+
+    // Listing the keys in their default order changes nothing.
+    let same = ux()
+        .args([
+            "--input-format",
+            "jsonl",
+            "--key-order",
+            "a,m,z",
+            "-e",
+            "jq(.)",
+        ])
+        .write_stdin(input)
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(same.stdout, plain.stdout);
+}
+
+#[test]
 fn check_stage_asserts_each_record_and_passes_through() {
     // check() passes the record through unchanged when the filter is truthy.
     ux().args([

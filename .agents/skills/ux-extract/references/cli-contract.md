@@ -16,6 +16,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `--input-format FORMAT` | `auto\|json\|jsonl\|yaml\|toml\|xml\|html\|text\|csv\|tsv`。没有短名：旧的 `-f` / `--format` 已删除，用了会退出 2 并提示新名 |
 | `--output-format MODE` | `jsonl`（默认）\| `text` \| `json` \| `csv` \| `tsv`。没有短名：旧的 `-O` / `--output` 已删除，处理方式同上 |
 | `--csv-columns a,b,c` | 只配合 `--output-format csv\|tsv`：固定列的顺序和范围。不在列表里的键丢弃，缺的键留空；不给时表头取首条记录的键（字典序），多出的键报错 |
+| `--key-order a,b,c` | 只配合 `--output-format jsonl\|json`：列出的键按给定顺序排在每条结果的最前，其余键仍按字典序跟随；嵌套对象不受影响。不指定时全部按字典序。不能与 `--with-source` 同用（那时结果被包成 `{value, source}`） |
 | `--text-mode` | `lines`（默认）\| `raw` |
 | `--encoding` | `utf-8\|utf-16le\|utf-16be\|gbk\|gb18030\|auto` |
 | `--ns PREFIX=URI` | XPath 前缀绑定，可重复；URI 与文档命名空间 URI 匹配 |
@@ -126,7 +127,7 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 - HTML 容错树会插入隐式 `<tbody>` 并折叠标签/属性名为小写，`//table/tr`、`//A` 可能静默零匹配。
 - CSV 字段一律字符串，数值比较前用 `jq(.n |= tonumber)`。
 - `regex` crate 无回溯引用、无 lookaround。
-- `jq()` 阶段由 jaq 求值，不是完整的 jq：没有 `input` / `inputs`、`@csv` / `@tsv`、`$ENV`（`env` 可用）；`from_entries` 只认 `key` / `value`；`debug` / `stderr` 不产生任何输出；对象键按字典序输出；字符串结果是文本值，`--output-format text` 下不带引号。完整清单见 README 的「`jq()` 阶段与 jq 的差异」。
+- `jq()` 阶段由 jaq 求值，不是完整的 jq：没有 `input` / `inputs`、`@csv` / `@tsv`、`$ENV`（`env` 可用）；`from_entries` 只认 `key` / `value`；`debug` / `stderr` 不产生任何输出；对象键按字典序输出，需要别的顺序时用 `--key-order`；字符串结果是文本值，`--output-format text` 下不带引号。完整清单见 README 的「`jq()` 阶段与 jq 的差异」。
 - Windows Git Bash / MSYS2 会把 `-e` 里的 `//a`、`//b:book` 当 UNC 路径改写。执行前设 `MSYS2_ARG_CONV_EXCL='*'` 或改用 PowerShell。
 - `--skip-incompatible` 只判断首阶段与源文件类型，阶段链中段的类型不匹配仍是错误。
 - 默认 64 KiB 输出缓冲；长驻管道（如 `tail -f`）务必加 `--line-buffered`。

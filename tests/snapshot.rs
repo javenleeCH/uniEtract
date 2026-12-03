@@ -220,6 +220,15 @@ snapshot! {
         stdin: "",
         code: 0,
     },
+    jsonl_key_order => Case {
+        name: "jsonl_key_order",
+        files: &[],
+        // The listed keys come first in the given order; the rest follow in
+        // the lexicographic order of the default encoding.
+        args: &["--input-format", "jsonl", "--key-order", "z,a", "-e", "jq(.)"],
+        stdin: "{\"m\":3,\"z\":1,\"a\":2}\n",
+        code: 0,
+    },
     long_help => Case {
         name: "long_help",
         files: &[],

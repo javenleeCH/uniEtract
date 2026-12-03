@@ -112,7 +112,7 @@ DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负
 | `-e`、`-f`、`-s` | `--exit-status`、`--from-file`、`--slurp` | `-e` 是管道表达式；输入格式是 `--input-format`，没有 `-f` 短名；没有 `-s`，改用 `slurp()` 阶段 |
 | 顶层 `\|` | jq 自己的管道 | 分隔 `ux` 的阶段；jq 自己的管道写在括号里，如 `jq(.a \| .b)` |
 | 字符串结果 | JSON 字符串 | 文本值：`--output-format jsonl` 输出 `"x"`，`--output-format text` 输出不带引号的 `x` |
-| 对象键序 | 保留输入顺序 | 一律按字典序输出 |
+| 对象键序 | 保留输入顺序 | 一律按字典序输出。需要别的顺序时加 `--key-order z,a`，列出的键按给定顺序排在最前，其余键仍按字典序跟在后面 |
 | `infinite`、`nan` | 一个极大的数 / `null` | 一律输出 `null` |
 | `from_entries` | 接受 `key`、`k`、`name` 等简写 | 只认 `key` / `value`；`k` / `v` 写法会把键丢成 `null` |
 | `debug`、`stderr` | 写到 stderr | 不产生任何输出，值原样通过 |
@@ -132,7 +132,7 @@ DSL 结构由 `pest` 的 PEG 语法（`src/dsl.pest`）描述，`src/dsl.rs` 负
 - 格式：JSON、JSONL/NDJSON、YAML（多文档）、TOML、XML、HTML、text/log、CSV/TSV。`--input-format auto` 先按扩展名，未知扩展名只保守嗅探 JSON 与 HTML/XML，其余按文本；YAML/TOML/CSV/JSONL 请显式指定 `--input-format`。
 - 编码：`--encoding utf-8|utf-16le|utf-16be|gbk|gb18030|auto`。BOM 会被剥离；`auto` 回退 GB18030 时会在 stderr 说明。UTF-16 不会被误判为二进制。转码前的原始字节也受 `--max-input-size` 约束，解码后不再二次套用同一上限。
 - 路径：文件、目录（递归）、glob、`-`（stdin）。目录默认忽略 `.git`/`target`/`node_modules` 等；`--exclude GLOB`、`--no-default-ignore`、`--max-depth` 控制范围；`--fuzzy QUERY` 是后置过滤，不做目录剪枝。`--list`（别名 `--dry-run`）只输出待处理清单而不读文件；`--no-stdin` 显式拒绝 stdin。输出顺序按相对路径字典序，处理永远串行。`--list` 清单每行带 `type` / `path`（及 `--path-spec` 的 `captures`），并追加 `format`（仅当格式可从 `--input-format` 或扩展名确定；内容无关提示，未知扩展名省略该字段）。
-- 输出：`--output-format jsonl`（默认，每行紧凑 JSON）、`--output-format text`（原样文本）、`--output-format json`（聚合成数组，默认缩进 2 空格，`--compact` 关闭）、`--output-format csv` / `tsv`（一个对象一行，见下面的「CSV / TSV 输出」）。换行恒为 LF。对象键一律按字典序输出，不是输入顺序。
+- 输出：`--output-format jsonl`（默认，每行紧凑 JSON）、`--output-format text`（原样文本）、`--output-format json`（聚合成数组，默认缩进 2 空格，`--compact` 关闭）、`--output-format csv` / `tsv`（一个对象一行，见下面的「CSV / TSV 输出」）。换行恒为 LF。对象键默认一律按字典序输出，不是输入顺序；需要别的顺序时加 `--key-order id,name`，它只在你指定时生效，列出的键按给定顺序排在最前，其余键仍按字典序跟在后面，嵌套对象不受影响。
 - `--with-source` 在 JSON 输出下把每条结果包成 `{value, source:{path,line,record}}`；在 CSV/TSV 下变成每行最前面的几列来源列（见下面的「CSV / TSV 输出」）。它与 `--output-format text` 互斥。`source.path` 与 `--list` 的 `path` 一致使用 `/` 分隔符（Windows 上也如此），两份输出可直接对账。
 - 体积：`--max-input-size`（整文档格式）、`--max-record-size`（单行/单记录/切分片段）。`0` 表示不限。上限按字节计，恰好等于上限时通过。CSV/TSV 的记录大小只计各字段内容的字节：字段间的分隔符、包裹字段的引号、记录结尾的换行不计；引号内部（属于字段内容）的换行照常计入。
 - 结果：`--max-results N` 在第 N+1 条时报错退出 1，立即终止且不输出残缺聚合，不静默截断。
@@ -161,7 +161,7 @@ ux --output-format csv --csv-columns id,name -e 'jq(.users[])' sample/basic/user
 
 多出表头以外的键时，`ux` 不会静默少一列。它输出一条 `eval` 诊断（`stage` 为 `csv` 或 `tsv`，带出错记录的 `path` / `line` / `record`），然后**立即停止整个运行**，不管有没有 `--strict`：出错前已经写出的行保留，之后的输入不再读取，退出码是 1。
 
-列的顺序只能通过 `--csv-columns` 控制。对象的键到达输出端时已经按字典序排好，所以不指定列时表头就是字典序。
+列的顺序只能通过 `--csv-columns` 控制。对象的键到达输出端时已经按字典序排好，所以不指定列时表头就是字典序。JSON 输出用的是同一份表示，要别的顺序时用 `--key-order`。
 
 来源列由 `--with-source` 自动添加，`--csv-columns` 只管数据列：列表里出现 `source_` 开头的名字是 `Usage(2)`。数据里如果有和来源列同名的键（比如记录本身带 `source_path`），会按表格形状错误报错并停止，提示先用 `jq` 改掉这个键名。
 
@@ -301,14 +301,14 @@ tail -f app.log | ux --line-buffered --input-format text --output-format text -e
 
 ```powershell
 python sample/generate.py            # 重建全部夹具（含非 UTF-8 与二进制文件）
-python sample/smoke.py               # 对 release 二进制跑 54 条断言
+python sample/smoke.py               # 对 release 二进制跑 55 条断言
 python sample/smoke.py --only encoding
 python sample/smoke.py --ux .\target\debug\ux.exe
 python sample/export_cases.py        # 重建人工抽样检查清单 sample/CASES.md
 python sample/export_cases.py --check
 ```
 
-`sample/CASES.md` 是同源自 `smoke.py` 生成的**人工抽样检查清单**：54 条用例的可复制命令、检查点、预期退出码 / stdout / stderr，以及 41 个夹具的原文与字节特征。人工抽样时按分组勾选即可；CI 用 `--check` 保证清单不与断言漂移。
+`sample/CASES.md` 是同源自 `smoke.py` 生成的**人工抽样检查清单**：55 条用例的可复制命令、检查点、预期退出码 / stdout / stderr，以及 41 个夹具的原文与字节特征。人工抽样时按分组勾选即可；CI 用 `--check` 保证清单不与断言漂移。
 
 `smoke.py` 通过 subprocess 直接调用 `ux`（不经过 shell），因此不受 MSYS2 的 `//a` 路径转换影响；CI 在 `cargo build --release` 之后自动运行它。`CASES.md` 里的 bash 命令在 Git Bash 下执行前需 `export MSYS2_ARG_CONV_EXCL='*'`，清单内已注明。
 

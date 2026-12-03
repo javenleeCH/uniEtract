@@ -195,6 +195,7 @@ fn run_inner(
             // Under --path-spec every input carries captures; the table
             // formats then have a column for them.
             source_captures: cli.path_spec.is_some(),
+            key_order: cli.key_order.clone().map(|list| list.0).unwrap_or_default(),
         },
     );
     let mut session = pipeline.session();

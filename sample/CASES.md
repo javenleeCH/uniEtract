@@ -2,7 +2,7 @@
 
 > 本文件由 `python sample/export_cases.py` 从 `sample/smoke.py` 自动生成，**请勿手工编辑**。
 > 命令、预期退出码与预期输出直接取自自动化断言；`sample/CASES.md` 与 `sample/smoke.py` 一一对应。
-> 当前共 **54 条用例**、**41 个夹具**。
+> 当前共 **55 条用例**、**41 个夹具**。
 
 ## 1. 怎么用
 
@@ -24,7 +24,7 @@
 |---|---:|---|
 | `basic/` | 10 | 每种输入格式的标准通路，优先抽 2–3 条确认格式嗅探与输出模式。 |
 | `edge/` | 25 | 输入卫生、编码、HTML 树形与命名空间；风险最高，建议重点抽样。 |
-| `cli/` | 15 | 会话聚合、输出格式（含 csv/tsv）与参数/编译期错误契约。 |
+| `cli/` | 16 | 会话聚合、输出格式（含 csv/tsv）与参数/编译期错误契约。 |
 | `discover/` | 4 | 目录发现、默认剪枝、排序与 fuzzy 过滤。 |
 
 按风险维度建议至少抽这些编号：
@@ -32,7 +32,7 @@
 - 编码与输入卫生：12–16、23–27
 - 错误与边界契约：22、25、26、39、40、41（尤其 41 必须看到 rc=2 而不是进程崩溃）
 - HTML 树形：28–32；命名空间：05、33–35
-- 聚合与输出：36–41；csv/tsv 输出与旧参数名：42–50；文件发现确定性：51–54
+- 聚合与输出：36–41；csv/tsv 输出、键序与旧参数名：42–51；文件发现确定性：52–55
 
 ## 3. 用例总览
 
@@ -86,12 +86,13 @@
 | 46 | `cli/csv-extra-key-stops-the-run` | 第 3 条记录多出 `extra` 键：rc=1，前两行保留，后面的输入不再读 | rc=1 · stdout 3 行 · stderr 有提示 | ☐ |
 | 47 | `cli/csv-non-object-is-an-error` | 标量不能成行：rc=1、stdout 空、stderr 点明 `needs an object, got a number`… | rc=1 · stdout 空 · stderr 有提示 | ☐ |
 | 48 | `cli/csv-with-source` | `--with-source` 配 csv 时在每行最前面加 `source_path`、`source_line`… | rc=0 · stdout 4 行 | ☐ |
-| 49 | `cli/retired-flags-point-forward` | 旧的 `-f` 已删除：rc=2，stderr 说明它被移除并给出 `--input-format`… | rc=2 · stdout 空 · stderr 有提示 | ☐ |
-| 50 | `cli/text-stage-still-accepted` | 旧写法 `text()` 仍然可用，它是 `tostring()` 的无文档别名，输出与 `tostring()`… | rc=0 · stdout 2 行 | ☐ |
-| 51 | `discover/default-ignore-prunes` | `--fuzzy noise` 递归目录时剪掉 `node_modules/`、`target/`… | rc=0 · stdout 空 | ☐ |
-| 52 | `discover/fuzzy` | fuzzy 命中 `configs/prodconfig.yaml` 并读出 db.prod | rc=0 · stdout 1 行 | ☐ |
-| 53 | `discover/glob-order` | glob 展开必须确定性排序（2026-01 → 2026-02），输出 10、20 | rc=0 · stdout 2 行 | ☐ |
-| 54 | `discover/skip-incompatible` | `--skip-incompatible` 跳过格式不兼容的 HTML，只输出 1 且 rc=0 | rc=0 · stdout 1 行 | ☐ |
+| 49 | `cli/json-key-order` | 对象键默认按字典序输出 | rc=0 · stdout 3 行 | ☐ |
+| 50 | `cli/retired-flags-point-forward` | 旧的 `-f` 已删除：rc=2，stderr 说明它被移除并给出 `--input-format`… | rc=2 · stdout 空 · stderr 有提示 | ☐ |
+| 51 | `cli/text-stage-still-accepted` | 旧写法 `text()` 仍然可用，它是 `tostring()` 的无文档别名，输出与 `tostring()`… | rc=0 · stdout 2 行 | ☐ |
+| 52 | `discover/default-ignore-prunes` | `--fuzzy noise` 递归目录时剪掉 `node_modules/`、`target/`… | rc=0 · stdout 空 | ☐ |
+| 53 | `discover/fuzzy` | fuzzy 命中 `configs/prodconfig.yaml` 并读出 db.prod | rc=0 · stdout 1 行 | ☐ |
+| 54 | `discover/glob-order` | glob 展开必须确定性排序（2026-01 → 2026-02），输出 10、20 | rc=0 · stdout 2 行 | ☐ |
+| 55 | `discover/skip-incompatible` | `--skip-incompatible` 跳过格式不兼容的 HTML，只输出 1 且 rc=0 | rc=0 · stdout 1 行 | ☐ |
 
 ## 4. 夹具清单
 
@@ -103,21 +104,21 @@
 | `basic/books.xml` | 193 B | 显式 `b` 前缀命名空间，两本 book 各带 sku 属性。 | 05 |
 | `basic/config.toml` | 58 B | `[server]` 表，port=8080。 | 04 |
 | `basic/config.yaml` | 75 B | 嵌套映射 `database.host`。 | 03 |
-| `basic/events.jsonl` | 70 B | 3 条记录，n=1..3、level 交替；用于输出与 slurp 聚合。 | 02, 36, 37, 38, 39, 45, 46, 47, 48, 49 |
+| `basic/events.jsonl` | 70 B | 3 条记录，n=1..3、level 交替；用于输出与 slurp 聚合。 | 02, 36, 37, 38, 39, 45, 46, 47, 48, 49, 50 |
 | `basic/jobs.csv` | 63 B | 3 行；第 3 行 error 含逗号并用双引号包裹。 | 07 |
 | `basic/jobs.tsv` | 34 B | tab 分隔，3 列。 | 08 |
 | `basic/notes.txt` | 42 B | 中英混合 3 行，含全角冒号。 | 10, 40 |
-| `basic/page.html` | 147 B | 两个 `<a>`、一个 `<div>`；UTF-8/LF。 | 06, 54 |
+| `basic/page.html` | 147 B | 两个 `<a>`、一个 `<div>`；UTF-8/LF。 | 06, 55 |
 | `basic/users.json` | 185 B | 3 个 user，msg 形如 `user=42`；单文档 JSON。 | 01, 42, 43, 44 |
-| `discover/alpha.json` | 8 B | 目录发现中的普通 JSON。 | 51, 52, 54 |
-| `discover/beta.yaml` | 11 B | 目录发现中的其他格式文件。 | 51, 52 |
-| `discover/configs/dev.yaml` | 25 B | fuzzy 干扰项，host=db.dev。 | 51, 52 |
-| `discover/configs/prodconfig.yaml` | 26 B | fuzzy 目标，host=db.prod。 | 51, 52 |
-| `discover/gamma.txt` | 12 B | 目录发现中的纯文本背景文件。 | 51, 52 |
-| `discover/node_modules/noise.json` | 9 B | 应被默认忽略规则剪枝。 | 51, 52 |
-| `discover/reports/2026-01.csv` | 14 B | glob 排序用例的第一份，total=10。 | 51, 52, 53 |
-| `discover/reports/2026-02.csv` | 14 B | glob 排序用例的第二份，total=20。 | 51, 52, 53 |
-| `discover/target/noise.json` | 9 B | 应被默认忽略规则剪枝。 | 51, 52 |
+| `discover/alpha.json` | 8 B | 目录发现中的普通 JSON。 | 52, 53, 55 |
+| `discover/beta.yaml` | 11 B | 目录发现中的其他格式文件。 | 52, 53 |
+| `discover/configs/dev.yaml` | 25 B | fuzzy 干扰项，host=db.dev。 | 52, 53 |
+| `discover/configs/prodconfig.yaml` | 26 B | fuzzy 目标，host=db.prod。 | 52, 53 |
+| `discover/gamma.txt` | 12 B | 目录发现中的纯文本背景文件。 | 52, 53 |
+| `discover/node_modules/noise.json` | 9 B | 应被默认忽略规则剪枝。 | 52, 53 |
+| `discover/reports/2026-01.csv` | 14 B | glob 排序用例的第一份，total=10。 | 52, 53, 54 |
+| `discover/reports/2026-02.csv` | 14 B | glob 排序用例的第二份，total=20。 | 52, 53, 54 |
+| `discover/target/noise.json` | 9 B | 应被默认忽略规则剪枝。 | 52, 53 |
 | `edge/big-integer.json` | 47 B | 30 位十进制整数 + 一个小整数。 | 19 |
 | `edge/binary.bin` ⚠ | 96 B | 含 0xFF/0x00 等非法 UTF-8 字节，触发编码错误而非二进制跳过。 | 23 |
 | `edge/blank-lines.jsonl` | 18 B | `{"n":1}` 与 `{"n":2}` 之间各夹一个空行。 | 18, 36 |
@@ -134,7 +135,7 @@
 | `edge/long-line.txt` ⚠ | 4097 B | 单个 4096 字节的 `x` 行，用于 `--max-record-size`。 | 25 |
 | `edge/malformed.xml` | 22 B | 标签不闭合，用于触发解析错误。 | 22 |
 | `edge/multi-doc.yaml` | 55 B | 用 `---` 分隔的两份文档（alice/admin、bob/editor）。 | 20 |
-| `edge/no-extension-jsonl` | 16 B | 内容是 JSONL 但没有扩展名。 | 26, 27, 50 |
+| `edge/no-extension-jsonl` | 16 B | 内容是 JSONL 但没有扩展名。 | 26, 27, 51 |
 | `edge/nul-bytes.bin` ⚠ | 13 B | 纯 ASCII + NUL；二进制检测素材，未被 smoke.py 直接引用（对应用例通过 stdin 构造同样字节）。 | — |
 | `edge/prefixed.xml` | 55 B | 同一 URI 但文档前缀为 `x`。 | 35 |
 | `edge/split.txt` | 37 B | 两段 id= 记录，中间由 16 个连字符单独成行分隔。 | 11 |
@@ -1454,7 +1455,26 @@ sample/basic/events.jsonl,2,2,2
 sample/basic/events.jsonl,3,3,3
 ```
 
-#### 49 · `cli/retired-flags-point-forward`
+#### 49 · `cli/json-key-order`
+
+检查点：对象键默认按字典序输出；`--key-order level,n` 把列出的键按给定顺序排到最前（`level` 在 `n` 之前）。核对三行的键顺序。
+
+```bash
+ux --input-format jsonl --key-order level,n -e 'jq(.)' sample/basic/events.jsonl
+```
+
+- 单条复现：`python sample/smoke.py --only cli/json-key-order`
+- 输入：`sample/basic/events.jsonl`
+- 预期退出码：`0`
+- 预期 stdout（精确相等，repr = `'{"level":"INFO","n":1}\n{"level":"ERROR","n":2}\n{"level":"INFO","n":3}\n'`）：
+
+```text
+{"level":"INFO","n":1}
+{"level":"ERROR","n":2}
+{"level":"INFO","n":3}
+```
+
+#### 50 · `cli/retired-flags-point-forward`
 
 检查点：旧的 `-f` 已删除：rc=2，stderr 说明它被移除并给出 `--input-format`，而不是一句 `unexpected argument`。
 
@@ -1469,7 +1489,7 @@ ux -f jsonl -e 'jq(.)' sample/basic/events.jsonl
 - stderr 必须包含：`was removed`
 - stderr 必须包含：`--input-format`
 
-#### 50 · `cli/text-stage-still-accepted`
+#### 51 · `cli/text-stage-still-accepted`
 
 检查点：旧写法 `text()` 仍然可用，它是 `tostring()` 的无文档别名，输出与 `tostring()` 完全相同。
 
@@ -1489,7 +1509,7 @@ ux --input-format jsonl --output-format text -e 'text()' sample/edge/no-extensio
 
 ### 分组 `discover/`
 
-#### 51 · `discover/default-ignore-prunes`
+#### 52 · `discover/default-ignore-prunes`
 
 检查点：`--fuzzy noise` 递归目录时剪掉 `node_modules/`、`target/`；两个 noise.json 都不会被读到，stdout 空。
 
@@ -1502,7 +1522,7 @@ ux --fuzzy noise -e 'tostring()' sample/discover
 - 预期退出码：`0`
 - 预期 stdout：**空字符串**
 
-#### 52 · `discover/fuzzy`
+#### 53 · `discover/fuzzy`
 
 检查点：fuzzy 命中 `configs/prodconfig.yaml` 并读出 db.prod；核对不是 dev.yaml。
 
@@ -1519,7 +1539,7 @@ ux --fuzzy prodconfig --output-format text -e 'jq(.database.host)' sample/discov
 db.prod
 ```
 
-#### 53 · `discover/glob-order`
+#### 54 · `discover/glob-order`
 
 检查点：glob 展开必须确定性排序（2026-01 → 2026-02），输出 10、20；不能受文件系统遍历顺序影响。
 
@@ -1538,7 +1558,7 @@ ux --input-format csv --output-format text -e 'jq(.total)' 'sample/discover/repo
 20
 ```
 
-#### 54 · `discover/skip-incompatible`
+#### 55 · `discover/skip-incompatible`
 
 检查点：`--skip-incompatible` 跳过格式不兼容的 HTML，只输出 1 且 rc=0；不因单个文件类型不匹配而整批失败。
 
