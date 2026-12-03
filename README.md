@@ -338,7 +338,7 @@ UX_BLESS=1 cargo test --test snapshot                                        # b
 
 性能由 `perf/bench.py` 测量：它在固定输入上运行 release 二进制，覆盖 10 个典型场景，每个场景取 5 次中最好的一次。
 
-**GitHub Actions 在每次推送和打 tag 时完整测量**（`.github/workflows/performance.yml`）。CI 机器每次的快慢差别很大，单看一次的数字说明不了问题，所以它在同一个任务里构建上一个版本和当前版本，让两个二进制交替运行，只用这个差值判断快慢：当前版本比上一个版本慢超过 20% 时，这次运行会失败。
+**GitHub Actions 对每个提交完整测量一次**（`.github/workflows/performance.yml`）：普通提交由推送触发，打了 tag 的提交由 tag 的推送触发。CI 机器每次的快慢差别很大，单看一次的数字说明不了问题，所以它在同一个任务里构建上一个版本和当前版本，让两个二进制交替运行，只用这个差值判断快慢：当前版本比上一个版本慢超过 20% 时，这次运行会失败。
 
 打 tag 时，测量结果会自动提交回仓库，来源标记为 `github-ubuntu-latest`。每个版本因此都有一条来自同一种 CI 环境的记录，可以在版本之间直接比较。汇总表是 `docs/performance.md`。
 
@@ -361,7 +361,7 @@ git tag v0.6.0
 git push origin v0.6.0                              # 推送 v* tag 触发 Release 和 Performance 两个 workflow
 ```
 
-推送 tag 之后，Performance workflow 会测量这个版本，并把记录提交回 master。
+推送 tag 之后，Performance workflow 会测量这个版本，并把记录提交回 master。同一个提交不会再跑第二遍：CI 只在 master 的推送和 PR 上运行，Performance 在提交已经打了 tag 时会跳过 master 那一次。
 
 推送 `v*` tag 时（也可用 `workflow_dispatch` 指定 tag 重跑），workflow 用 Rust 1.88 在 Linux x86_64、Windows x86_64、macOS x86_64 / arm64 四个 runner 上执行 `cargo build --release --locked --target ...`；`.github/scripts/check_release_version.py` 先校验 `Cargo.toml`、`Cargo.lock`、`fuzz/Cargo.lock`、`CHANGELOG.md`、`README.md`、`docs/cli-design.md` 与 `ux --version` 全部对齐，随后 `.github/scripts/package_release.py` 打包为 `ux-<version>-<target>.tar.gz` / `.zip`。包内含 `ux`（Windows 为 `ux.exe`）、`README.md`、`LICENSE`、`CHANGELOG.md` 与 `docs/`。发布 job 会重算每个包的哈希、生成 `SHA256SUMS`、核对四个平台产物齐全，再把 CHANGELOG 中该版本的说明作为 Release 正文一并发布。
 

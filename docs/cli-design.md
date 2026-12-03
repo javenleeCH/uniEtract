@@ -153,12 +153,12 @@ Rust 测试共 **255 项**：
 
 - `sample/smoke.py` 54 条冒烟；`sample/export_cases.py --check` 保证 `sample/CASES.md` 与用例同步。
 - `perf/bench.py`：在确定性输入上端到端测量 release 二进制，10 个场景各取 5 次中最好的一次。记录按「版本@来源」存放在 `perf/results/`，汇总表是 `docs/performance.md`；`--check` 保证汇总表与记录一致（CI），`--compare` 对比两份记录并在两边机器不同时提示，`--baseline` 在同一台机器上交替测量两个二进制，是判断一次改动快慢的可靠办法。
-- `.github/workflows/performance.yml`：每次推送、PR 和打 tag 时完整测量。它在同一个任务里构建上一个版本与当前版本，用 `--baseline` 交替运行两者，当前版本慢超过 20% 即失败——共享的 CI 机器每次快慢不同，只有同机交替测得的差值才可信。打 tag 时（或手动指定一个 tag 时）把记录以来源 `github-ubuntu-latest` 提交回 master，每个版本一条，使各版本之间可以互相比较。CI verify 里另用小规模输入确认脚本在 Linux 和 Windows 上都能运行。
+- `.github/workflows/performance.yml`：每个提交完整测量一次，普通提交由推送触发，已打 tag 的提交由 tag 的推送触发（master 那一次会跳过，避免同一个提交测两遍）。它在同一个任务里构建上一个版本与当前版本，用 `--baseline` 交替运行两者，当前版本慢超过 20% 即失败——共享的 CI 机器每次快慢不同，只有同机交替测得的差值才可信。打 tag 时（或手动指定一个 tag 时）把记录以来源 `github-ubuntu-latest` 提交回 master，每个版本一条，使各版本之间可以互相比较。CI verify 里另用小规模输入确认脚本在 Linux 和 Windows 上都能运行。
 - `.github/scripts/check_contract_docs.py`：断言必需文件存在、扫描过期契约文案、校验 12 个 NativeHeap 夹具。
 - `.github/scripts/check_test_count.py`：让 cargo 报出全部测试可执行文件，逐个 `--list` 取数量，按位置与上表逐行对账；脚本里不写死任何数字，`--write` 刷新上表，`--selftest` 离线自检解析逻辑。
 - `.github/scripts/check_skill_zip.py`：校验 `dist/ux-extract.zip` 与 `.agents/skills/ux-extract/` 逐文件（名称与 sha256）一致；`--write` 确定性地重建。
 - `.github/scripts/check_fuzz_manifest.py`：`cargo metadata --manifest-path fuzz/Cargo.toml --locked --format-version 1`。
-- `.github/workflows/ci.yml`：双 OS `verify`（fmt / clippy `-D warnings` / test / 测试表对账及其解析自检 / release / smoke / 性能脚本冒烟与汇总表校验 / Python 门禁与反馈脚本自检）与 Rust 1.88 `msrv` job；工具链固定为 1.88，避免 `-D warnings` 被新 lint 破坏；无 `python -c` 内联，bash 与 pwsh 行为一致。
+- `.github/workflows/ci.yml`：只在 master 的推送和 PR 上运行，tag 的推送不重复运行（tag 指向的提交在 master 上已经测过）。双 OS `verify`（fmt / clippy `-D warnings` / test / 测试表对账及其解析自检 / release / smoke / 性能脚本冒烟与汇总表校验 / Python 门禁与反馈脚本自检）与 Rust 1.88 `msrv` job；工具链固定为 1.88，避免 `-D warnings` 被新 lint 破坏；无 `python -c` 内联，bash 与 pwsh 行为一致。
 - `.github/workflows/fuzz.yml`：用 libFuzzer 各跑 60 秒 `dsl_split` 与 `pathspec_compile`。需要 nightly 和 sanitizer 构建，所以只在 `src/`、`fuzz/` 或依赖清单变化时、手动触发或每周定时运行；两个解析器的确定性随机测试则在每次 `cargo test` 里执行。
 
 ## 8. 生效的架构决策

@@ -2,6 +2,10 @@ name: CI
 
 on:
   push:
+    # Only master. A tag names a commit that was already tested here when it
+    # was pushed, and the Release workflow checks the tagged commit itself,
+    # so a tag push must not run the whole suite a second time.
+    branches: [master]
   pull_request:
 
 jobs:

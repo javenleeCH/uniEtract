@@ -72,11 +72,21 @@ jobs:
           echo "record=$record" >> "$GITHUB_OUTPUT"
           echo "subject=$(git rev-parse "$subject")" >> "$GITHUB_OUTPUT"
           echo "record_tag=$record_tag" >> "$GITHUB_OUTPUT"
+          # A tagged commit is measured by the run its tag push starts, which
+          # also records it. The run for the branch push would repeat that
+          # measurement, so it stops here.
+          skip=false
+          if [[ "$GITHUB_REF" != refs/tags/* ]] && [ -z "$record_tag" ] && [ -n "$(git tag --points-at HEAD)" ]; then
+            skip=true
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
           echo "tag at the measured commit: ${here:-none}"
           echo "previous release: ${previous:-none}"
           echo "record this run: $record"
+          echo "skip this run: $skip"
 
       - name: Build
+        if: steps.plan.outputs.skip != 'true'
         shell: bash
         run: |
           cargo build --release --locked
@@ -88,7 +98,7 @@ jobs:
           fi
 
       - name: Build the previous release
-        if: steps.plan.outputs.previous != ''
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.previous != ''
         shell: bash
         run: |
           git worktree add --detach ../previous "${{ steps.plan.outputs.previous }}"
@@ -96,6 +106,7 @@ jobs:
           cargo build --release --locked
 
       - name: Measure
+        if: steps.plan.outputs.skip != 'true'
         shell: bash
         run: |
           binary=target/release/ux
@@ -123,7 +134,7 @@ jobs:
       - name: Keep the record in the repository
         # Runs after a regression too: the measurement is still worth keeping.
         # Step outputs are strings, so this compares against the string 'true'.
-        if: always() && steps.plan.outputs.record == 'true'
+        if: always() && steps.plan.outputs.skip != 'true' && steps.plan.outputs.record == 'true'
         shell: bash
         run: |
           if [ -n "${{ steps.plan.outputs.record_tag }}" ]; then
