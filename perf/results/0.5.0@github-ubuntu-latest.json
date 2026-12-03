@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "version": "0.5.0",
+  "label": "github-ubuntu-latest",
+  "recorded_at": "2026-12-03T08:49:40+00:00",
+  "commit": "c6b0e7a874c30a9d5b3e33ff847e16c9c8487750",
+  "environment": {
+    "system": "Linux 7.0.0-1020-azure",
+    "machine": "x86_64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 4,
+    "python": "3.15.2"
+  },
+  "runs": 5,
+  "scenarios": [
+    {
+      "name": "jsonl/identity",
+      "note": "30 万条 8 键记录解析后原样输出：JSON 进出的基线",
+      "input_bytes": 42200780,
+      "records": 300000,
+      "best_s": 0.8619,
+      "median_s": 0.8729,
+      "mb_per_s": 48.96,
+      "records_per_s": 348068
+    },
+    {
+      "name": "jsonl/two-stages",
+      "note": "同样的记录经过两次阶段转换",
+      "input_bytes": 42200780,
+      "records": 300000,
+      "best_s": 1.3905,
+      "median_s": 1.4011,
+      "mb_per_s": 30.35,
+      "records_per_s": 215746
+    },
+    {
+      "name": "jsonl/project",
+      "note": "每条记录重组为 4 个键的新对象",
+      "input_bytes": 42200780,
+      "records": 300000,
+      "best_s": 1.8356,
+      "median_s": 1.8395,
+      "mb_per_s": 22.99,
+      "records_per_s": 163433
+    },
+    {
+      "name": "jsonl/filter",
+      "note": "只保留 10% 的记录",
+      "input_bytes": 42200780,
+      "records": 300000,
+      "best_s": 0.9436,
+      "median_s": 0.9504,
+      "mb_per_s": 44.72,
+      "records_per_s": 317943
+    },
+    {
+      "name": "jsonl/csv-output",
+      "note": "同样的记录输出为 CSV",
+      "input_bytes": 42200780,
+      "records": 300000,
+      "best_s": 0.9244,
+      "median_s": 0.9295,
+      "mb_per_s": 45.65,
+      "records_per_s": 324522
+    },
+    {
+      "name": "jsonl/with-source",
+      "note": "每条结果附带来源对象",
+      "input_bytes": 42200780,
+      "records": 300000,
+      "best_s": 0.9536,
+      "median_s": 0.9669,
+      "mb_per_s": 44.26,
+      "records_per_s": 314614
+    },
+    {
+      "name": "jsonl/slurp",
+      "note": "全部记录聚合成一个数组再计数，内存随记录数增长",
+      "input_bytes": 42200780,
+      "records": 300000,
+      "best_s": 1.0647,
+      "median_s": 1.0728,
+      "mb_per_s": 39.64,
+      "records_per_s": 281776
+    },
+    {
+      "name": "text/regex",
+      "note": "50 万行文本逐行做正则命名捕获，命中 10%",
+      "input_bytes": 23113890,
+      "records": 500000,
+      "best_s": 0.1489,
+      "median_s": 0.1512,
+      "mb_per_s": 155.28,
+      "records_per_s": 3358951
+    },
+    {
+      "name": "csv/to-json",
+      "note": "20 万行 CSV 解析为对象",
+      "input_bytes": 9259813,
+      "records": 200000,
+      "best_s": 0.334,
+      "median_s": 0.336,
+      "mb_per_s": 27.72,
+      "records_per_s": 598788
+    },
+    {
+      "name": "discover/list",
+      "note": "在 40 个子目录里发现 2000 个文件，只列清单不读内容",
+      "input_bytes": 20890,
+      "records": 2000,
+      "best_s": 0.0158,
+      "median_s": 0.0165,
+      "mb_per_s": 1.32,
+      "records_per_s": 126588
+    }
+  ]
+}

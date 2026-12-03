@@ -7,22 +7,23 @@
 
 ## 各版本吞吐量
 
-| 场景 | 说明 | 0.5.0（local） |
-|---|---|---:|
-| `jsonl/identity` | 30 万条 8 键记录解析后原样输出：JSON 进出的基线 | 25.29 MB/s |
-| `jsonl/two-stages` | 同样的记录经过两次阶段转换 | 15.99 MB/s |
-| `jsonl/project` | 每条记录重组为 4 个键的新对象 | 9.83 MB/s |
-| `jsonl/filter` | 只保留 10% 的记录 | 18.44 MB/s |
-| `jsonl/csv-output` | 同样的记录输出为 CSV | 22.06 MB/s |
-| `jsonl/with-source` | 每条结果附带来源对象 | 22.37 MB/s |
-| `jsonl/slurp` | 全部记录聚合成一个数组再计数，内存随记录数增长 | 29.66 MB/s |
-| `text/regex` | 50 万行文本逐行做正则命名捕获，命中 10% | 66.55 MB/s |
-| `csv/to-json` | 20 万行 CSV 解析为对象 | 12.98 MB/s |
-| `discover/list` | 在 40 个子目录里发现 2000 个文件，只列清单不读内容 | 11,272 文件/秒 |
+| 场景 | 说明 | 0.5.0（github-ubuntu-latest） | 0.5.0（local） |
+|---|---|---:|---:|
+| `jsonl/identity` | 30 万条 8 键记录解析后原样输出：JSON 进出的基线 | 48.96 MB/s | 25.29 MB/s |
+| `jsonl/two-stages` | 同样的记录经过两次阶段转换 | 30.35 MB/s | 15.99 MB/s |
+| `jsonl/project` | 每条记录重组为 4 个键的新对象 | 22.99 MB/s | 9.83 MB/s |
+| `jsonl/filter` | 只保留 10% 的记录 | 44.72 MB/s | 18.44 MB/s |
+| `jsonl/csv-output` | 同样的记录输出为 CSV | 45.65 MB/s | 22.06 MB/s |
+| `jsonl/with-source` | 每条结果附带来源对象 | 44.26 MB/s | 22.37 MB/s |
+| `jsonl/slurp` | 全部记录聚合成一个数组再计数，内存随记录数增长 | 39.64 MB/s | 29.66 MB/s |
+| `text/regex` | 50 万行文本逐行做正则命名捕获，命中 10% | 155.28 MB/s | 66.55 MB/s |
+| `csv/to-json` | 20 万行 CSV 解析为对象 | 27.72 MB/s | 12.98 MB/s |
+| `discover/list` | 在 40 个子目录里发现 2000 个文件，只列清单不读内容 | 126,588 文件/秒 | 11,272 文件/秒 |
 
 ## 记录时的环境
 
 | 版本 | 来源 | 记录时间 | 提交 | 系统 | CPU | 核数 |
 |---|---|---|---|---|---|---:|
+| 0.5.0 | github-ubuntu-latest | 2026-12-03 | `c6b0e7a` | Linux 7.0.0-1020-azure | AMD EPYC 9V74 80-Core Processor | 4 |
 | 0.5.0 | local | 2026-12-03 | `dec8f05` | Windows 11 | Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz | 16 |
 
