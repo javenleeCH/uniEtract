@@ -262,6 +262,18 @@ pub struct Cli {
 }
 
 impl Cli {
+    /// Suffix for the warnings that announce an empty result before the run
+    /// ends: say how to turn that into a failure, unless the caller already
+    /// asked for it. The exit code alone cannot tell an empty result from a
+    /// skipped input, so the warning itself has to name the way out.
+    pub fn empty_result_hint(&self) -> &'static str {
+        if self.require_match {
+            ""
+        } else {
+            "; add --require-match to make an empty result fail"
+        }
+    }
+
     /// Reject contradictory or malformed arguments before any input is read.
     pub fn validate(&self) -> Result<(), AppError> {
         // --list and --completions never read input or produce extracted data,

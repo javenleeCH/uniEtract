@@ -98,7 +98,7 @@ data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}}_SRRG/{svc:glob:*}/txt/{f:glob:*
 | `--sort-by` 指向 spec 不产生的捕获 | `Usage(2)`，编译期，不打开任何目录 |
 | `--max-depth` 与 `--path-spec` 并用 | warning：深度由段数决定，该参数被忽略 |
 | 目录结尾 spec | 不追加 `**`，末段按文件段匹配 |
-| 零匹配 | 退出 0，stderr 一行 `no input files matched` |
+| 零匹配 | 退出 0，stderr 一行 `no input files matched`，末尾提示可用 `--require-match` 让空结果失败 |
 | 三类遍历异常 | warning，跳过对应目录或条目后继续 |
 
 ## 7. 夹具与验证

@@ -1,3 +1,3 @@
 {"category":"result_set","code":"warning","exit_code":0,"message":"`./bin.dat`: binary input skipped (use --force-text to override)","path":"./bin.dat"}
 {"category":"result_set","code":"warning","exit_code":0,"message":"`./empty.txt`: empty file (no records)","path":"./empty.txt"}
-{"category":"result_set","code":"warning","exit_code":0,"message":"processed 2 files, 0 results"}
+{"category":"result_set","code":"warning","exit_code":0,"message":"processed 2 files, 0 results; add --require-match to make an empty result fail"}

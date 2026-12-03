@@ -596,7 +596,7 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
     // slip through a "contains" check.
     assert_eq!(
         text(&output.stderr),
-        "ux: warning: processed 1 file, 0 results\n"
+        "ux: warning: processed 1 file, 0 results; add --require-match to make an empty result fail\n"
     );
 
     // The summary is result-affecting, so it survives --quiet (still exit 0).
@@ -621,7 +621,10 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
     let diagnostics = json_lines(&quiet.stderr);
     assert_eq!(diagnostics.len(), 1, "{:?}", text(&quiet.stderr));
     assert_eq!(diagnostics[0]["category"], "result_set");
-    assert_eq!(diagnostics[0]["message"], "processed 1 file, 0 results");
+    assert_eq!(
+        diagnostics[0]["message"],
+        "processed 1 file, 0 results; add --require-match to make an empty result fail"
+    );
 
     // More than one file: plural, same shape.
     fs::write(dir.path().join("b.txt"), "def\n").unwrap();
@@ -641,7 +644,7 @@ fn file_zero_matches_emits_a_result_affecting_summary() {
         .clone();
     assert_eq!(
         text(&output.stderr),
-        "ux: warning: processed 2 files, 0 results\n"
+        "ux: warning: processed 2 files, 0 results; add --require-match to make an empty result fail\n"
     );
 }
 
@@ -840,6 +843,85 @@ fn input_warnings_carry_a_structured_path() {
         diagnostics.iter().all(|line| line.get("path").is_none()),
         "{diagnostics:?}"
     );
+}
+
+#[test]
+fn empty_result_warnings_say_how_to_make_them_fail() {
+    // rc=0 with nothing on stdout is the shape of a skipped input as much as
+    // of a genuine zero match. Each warning that announces an empty result
+    // therefore names the switch that turns it into a failure.
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.txt"), "abc\n").unwrap();
+    let hint = "; add --require-match to make an empty result fail";
+    let messages = |command: &mut assert_cmd::Command| -> Vec<String> {
+        command.args(["--error-format", "json"]);
+        let output = command.assert().success().get_output().clone();
+        json_lines(&output.stderr)
+            .iter()
+            .map(|line| line["message"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let none = format!("{}/*.none", dir.path().to_str().unwrap());
+
+    // Files were opened but produced nothing.
+    let output = messages(ux().args(["-e", r#"re(r"ZZZ")"#]).arg(dir.path()));
+    assert_eq!(output, [format!("processed 1 file, 0 results{hint}")]);
+
+    // Candidates existed but a post-filter removed every one.
+    let output = messages(
+        ux().args(["--fuzzy", "nothing-matches-this", "-e", "tostring()"])
+            .arg(dir.path()),
+    );
+    assert_eq!(
+        output,
+        [format!(
+            "no input files left after --fuzzy/--path-regex filtering{hint}"
+        )]
+    );
+
+    // Nothing matched the path at all.
+    let output = messages(ux().args(["-e", "tostring()", &none]));
+    assert_eq!(output, [format!("no input files matched{hint}")]);
+
+    // Once the caller has acted on it, the run fails instead of succeeding
+    // with nothing: the summary warning gives way to the error.
+    let output = ux()
+        .args([
+            "--error-format",
+            "json",
+            "--require-match",
+            "-e",
+            r#"re(r"ZZZ")"#,
+        ])
+        .arg(dir.path())
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let diagnostics = json_lines(&output.stderr);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["code"], "no_match");
+
+    // The discovery warning still explains the cause, but no longer suggests
+    // a flag the caller has already passed.
+    let output = ux()
+        .args([
+            "--error-format",
+            "json",
+            "--require-match",
+            "-e",
+            "tostring()",
+            &none,
+        ])
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    let diagnostics = json_lines(&output.stderr);
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["message"], "no input files matched");
+    assert_eq!(diagnostics[1]["code"], "no_match");
 }
 
 #[test]

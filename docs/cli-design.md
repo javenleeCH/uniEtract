@@ -130,18 +130,18 @@ main → Cli::parse → run(cli, stdin, stdout, stderr)
 
 **编码**（`Encoding`）：`utf-8` / `utf-16le` / `utf-16be` / `gbk` / `gb18030` / `auto`。BOM 探测与非 UTF-8 转码在 `source.rs`；转码前原始字节受 `--max-input-size` 限制，转码后不再二次判拒以避免解码膨胀误伤。二进制输入默认跳过并告警，`--force-text` 可绕过。
 
-**输入发现**：路径参数支持文件、目录、glob 与 `-`；默认忽略表为 `.git` / `.hg` / `.svn` / `target` / `node_modules` / `.venv` / `__pycache__` / `.trae`；`--no-default-ignore` 关闭，`--exclude` 追加排除 glob，`--fuzzy` 做路径模糊过滤，`--max-depth` 限制递归深度，`--strict` 让首个文件错误即停。`--path-spec` 与位置参数互斥，且 `--max-depth` 在该模式下输出一条忽略告警。`--path-regex` 对归一化相对路径做后置正则过滤（可重复、全匹配，不剪枝）；`--root` 设定发现基准目录，位置参数与 `--path-spec` 共用；`--path-spec` 的结果可用 `--sort-by CAPTURE[:num]` 按捕获排序。发现的文件被 `--fuzzy`/`--path-regex` 全部滤掉时输出结果影响型告警 `no input files left after --fuzzy/--path-regex filtering`，不再静默退出。
+**输入发现**：路径参数支持文件、目录、glob 与 `-`；默认忽略表为 `.git` / `.hg` / `.svn` / `target` / `node_modules` / `.venv` / `__pycache__` / `.trae`；`--no-default-ignore` 关闭，`--exclude` 追加排除 glob，`--fuzzy` 做路径模糊过滤，`--max-depth` 限制递归深度，`--strict` 让首个文件错误即停。`--path-spec` 与位置参数互斥，且 `--max-depth` 在该模式下输出一条忽略告警。`--path-regex` 对归一化相对路径做后置正则过滤（可重复、全匹配，不剪枝）；`--root` 设定发现基准目录，位置参数与 `--path-spec` 共用；`--path-spec` 的结果可用 `--sort-by CAPTURE[:num]` 按捕获排序。发现的文件被 `--fuzzy`/`--path-regex` 全部滤掉时输出结果影响型告警 `no input files left after --fuzzy/--path-regex filtering`，不再静默退出。三条空结果告警（另两条是 `no input files matched` 与 `processed N file(s), 0 results`）的末尾由 `Cli::empty_result_hint()` 写明补救办法 `--require-match`；已经指定该参数时省略，不重复提示。
 
 **输出**：`OutputSink` 承载五种格式；`--output-format json` 遇 `max_results` 触顶时 `abandon()` 保证不吐残缺数组；`--compact` 关闭 pretty printing。csv/tsv 是流式的：表头来自 `--csv-columns` 或首条记录的键，记录多出表头以外的键、或不是对象，就报 `Output` 错误并停止，绝不静默少一列。
 
 ## 7. 测试与门禁
 
-Rust 测试共 **248 项**：
+Rust 测试共 **249 项**：
 
 | 位置 | 项数 | 覆盖 |
 |---|---|---|
 | `src/*` 内嵌单测 | 116 | 各模块单元行为，含 `pathspec.rs` 12 项（其中一项是生成式 spec 的随机测试） |
-| `tests/agent.rs` | 27 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format、`--require-match`、warning 的 `path` |
+| `tests/agent.rs` | 28 | Agent 契约：诊断、quiet、list、no-stdin、completions、TTY、帮助文本、零匹配汇总、`--list` format、`--require-match`、warning 的 `path` |
 | `tests/cli.rs` | 59 | 端到端管道、格式、错误码、编码、path-regex/root、后置过滤告警、check()、`--help` 文案、真实 stdin 管道、格式误判提示、`--require-match`、尺寸上限边界、CSV/TSV 表头、重复 `--ns`、过滤组合、`--skip-incompatible`、多行正则、csv/tsv 输出（表头、`--csv-columns`、多出的键即停、非对象、`--with-source` 的来源列与键名冲突）、`tostring()` 的旧名、旧参数名的指路报错 |
 | `tests/jq_compat.rs` | 7 | jq 兼容性：核心过滤、README 对照表里的支持与不支持清单、`from_entries` 的键名口径、`debug`/`stderr` 无输出 |
 | `tests/lib_run.rs` | 6 | 库直调 `run()`：stdout 纯净、BrokenPipe 方向区分、usage、panic 收敛 |

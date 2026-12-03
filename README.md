@@ -234,7 +234,7 @@ CLI 会被脚本、CI 与 LLM 生成的命令直接调用。下列行为是**跨
 {"code":"eval","exit_code":1,"message":"logs/a.jsonl:2 (record 2): stage `csv`: record has a key that is not in the header: `extra`; give every record the same keys, or list the columns with --csv-columns","line":2,"path":"logs/a.jsonl","record":2,"stage":"csv"}
 {"code":"limit_exceeded","exit_code":1,"message":"--max-results (1) exceeded: refusing to silently truncate output"}
 {"code":"no_match","exit_code":1,"message":"--require-match: no results (1 file opened)"}
-{"code":"warning","exit_code":0,"message":"no input files matched"}
+{"code":"warning","exit_code":0,"message":"no input files matched; add --require-match to make an empty result fail"}
 ```
 
 `code` 取值：`query` / `usage` / `eval` / `runtime` / `limit_exceeded` / `no_match` / `io` / `warning`。前七类对应失败，`warning` 不表示失败；`eval` 额外提供 `stage` / `path` / `line` / `record`。`--output-format csv` / `tsv` 的表格形状错误也是 `eval`：`stage` 为 `csv` 或 `tsv`，并让整个运行立即停止。与某个输入有关的 `warning`（空文件、编码回退、二进制跳过、格式不兼容、遍历失败）带 `path`（正斜杠；stdin 为 `null`），不需要从 `message` 里解析路径。字段只会追加，不会重命名。文本模式保持历史的 `ux: ...` 单行格式，脚本可按需切换。
@@ -265,6 +265,8 @@ ux --require-match --error-format json --input-format jsonl -e 'jq(select(.level
 | `empty file (no records)` | 文件被打开但零字节，不产生任何记录（空 stdin 不警告） | 与 `--list` 清单对账时把该文件记为「空」而非「缺失」 |
 | `assumed GB18030` | 编码回退 | 显式 `--encoding` 更稳 |
 | `processed N file(s), 0 results` | 打开了 ≥1 个文件（无错误）但产物 0 条 | 与「真零匹配」区分：复核表达式 / `--input-format`；这本身就是零匹配的信号 |
+
+这三条警告的末尾都会写明补救办法：加上 `--require-match`，空结果就以退出 1 结束。已经加了 `--require-match` 时，警告不再重复提示。
 
 `--quiet` 只隐藏**非结果影响**的 warning：像 `assumed GB18030`、`--compact only affects --output-format json`、`duplicate --ns` 这类。改变结果集的 warning（`no input files matched` / 跳文件 / 空文件 / 零匹配汇总）**仍会输出**，所以依赖退出码又需要知道「文件是否被跳过/是否真零匹配」时可以放心加 `--quiet`。输入侧管道破裂现在是 `runtime(1)` 诊断（见「稳定契约」表），不再以「空 stderr + 空 stdout」的形态出现。
 

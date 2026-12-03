@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### 变更
+
+- **空结果的警告写出补救办法**：`no input files matched`、`no input files left after --fuzzy/--path-regex filtering`、`processed N file(s), 0 results` 三条警告的末尾现在都会写明 `add --require-match to make an empty result fail`。此前空结果返回 0，警告里又没有行动指引，在 CI 里看起来和成功没有区别。退出码的约定不变，空结果是否失败仍然由 `--require-match` 决定。已经指定 `--require-match` 时警告不再重复提示。来源：一位 Agent 用户的反馈，它把「给了空目录却返回 0」当成缺陷上报。
+
 ## 0.5.0 — 2026-12-02
 
 ### 不兼容改动

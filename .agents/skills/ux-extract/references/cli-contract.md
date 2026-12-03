@@ -113,6 +113,8 @@ ux [FLAGS] -e 'stage(...) | stage(...)' [PATH|GLOB|- ...]
 | `assumed GB18030` | 编码回退 | 显式 `--encoding` |
 | `processed N file(s), 0 results` | 打开 ≥1 个文件但产物 0 条（无错误） | 这是零匹配的可见信号；复核表达式 / `--input-format` |
 
+这三条警告的末尾都会写明补救办法：加上 `--require-match`，空结果就以退出 1 结束。已经加了时，警告不再重复提示。
+
 结果影响型 warning（`no input files matched` / `binary input skipped` / `incompatible` / `empty file` / `processed N file(s), 0 results`）**不受 `--quiet` 压制**，JSON 带 `"category":"result_set"`——依赖退出码时也可放心加 `--quiet`。
 
 ## 常见陷阱

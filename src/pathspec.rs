@@ -499,7 +499,10 @@ pub fn discover(
         found.sort_by(|left, right| left.1.cmp(&right.1));
     }
     if found.is_empty() {
-        reporter.warn_result_affecting("no input files matched");
+        reporter.warn_result_affecting(&format!(
+            "no input files matched{}",
+            cli.empty_result_hint()
+        ));
     }
     Ok(found
         .into_iter()

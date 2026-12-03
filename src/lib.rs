@@ -353,7 +353,10 @@ fn run_inner(
         }
         if opened_files > 0 {
             // Result-affecting, so it survives --quiet.
-            reporter.warn_result_affecting(&format!("processed {files}, 0 results"));
+            reporter.warn_result_affecting(&format!(
+                "processed {files}, 0 results{}",
+                cli.empty_result_hint()
+            ));
         }
     }
     u8::from(had_errors)

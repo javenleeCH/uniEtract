@@ -83,7 +83,7 @@ ux --error-format json --path-spec 'data/{ts:re:\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d
 
 文本模式为 `ux: warning: ...`；`--error-format json` 为 `{"code":"warning","message":...,"exit_code":0,"category":"result_set"}`；这三类告警是结果影响型，**不受 `--quiet` 压制**（丢文件不可静默）。
 
-零匹配时退出 0，stderr 一行 `no input files matched`。
+零匹配时退出 0，stderr 一行 `no input files matched`，末尾提示可用 `--require-match` 让空结果以退出 1 结束。
 
 ## 陷阱清单
 
