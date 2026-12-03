@@ -7,6 +7,8 @@ Usage (from anywhere):
                                                       # and refresh docs/performance.md
     python perf/bench.py --only regex                 # only scenarios whose name contains "regex"
     python perf/bench.py --baseline target/release/ux # A/B against another binary, same machine
+                                                      # with --record, the change per scenario
+                                                      # is kept in the record
     python perf/bench.py --compare A.json B.json      # compare two recorded results
     python perf/bench.py --table                      # rewrite docs/performance.md from the records
     python perf/bench.py --check                      # fail if docs/performance.md is stale (CI)
@@ -388,7 +390,7 @@ def records():
     return sorted(found, key=lambda r: (version_key(r["version"]), r.get("label", "")))
 
 
-def write_record(version, label, rows, runs, force, commit=None):
+def write_record(version, label, rows, runs, force, commit=None, comparison=None):
     RESULTS.mkdir(parents=True, exist_ok=True)
     target = record_path(version, label)
     if target.exists() and not force:
@@ -406,6 +408,12 @@ def write_record(version, label, rows, runs, force, commit=None):
         "runs": runs,
         "scenarios": rows,
     }
+    # The absolute numbers above move with the machine and even from one run
+    # to the next on a shared runner. The change against the baseline was
+    # measured by alternating the two binaries, so it is the part of the
+    # record that can be trusted when two versions are compared.
+    if comparison:
+        record["comparison"] = comparison
     target.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n",
                       encoding="utf-8", newline="\n")
     return target
@@ -466,8 +474,9 @@ def render(found):
     add("> 数字只在产生它的机器上有意义，所以每一列都标明了来源，不同来源的列之间不能直接比较。"
         "`github-ubuntu-latest` 由 GitHub Actions 在打 tag 时自动记录，每个版本一条；"
         "`local` 是在开发机上手动记录的。")
-    add("> 判断一次改动是变快还是变慢，用 `python perf/bench.py --baseline <旧版本的二进制>`："
-        "它在同一台机器上交替测量两个二进制，差值不受机器差异的影响。")
+    add("> **不要用下表的数字比较两个版本的快慢。** 共享的 CI 机器每次分到的硬件不同，同一个二进制在两次运行里的"
+        "绝对数字可能相差两成以上。请看下一节「相对上一版本的变化」，那是把两个二进制放在同一个任务里交替运行测得的；"
+        "或者在本机运行 `python perf/bench.py --baseline <旧版本的二进制>`，它用的是同样的方法。")
     add("")
     if not found:
         add("还没有记录。")
@@ -483,6 +492,25 @@ def render(found):
             cells.append(cell(row))
         add(f"| `{scenario['name']}` | {scenario['note']} | " + " | ".join(cells) + " |")
     add("")
+    compared = [r for r in found if r.get("comparison")]
+    if compared:
+        add("## 相对上一版本的变化")
+        add("")
+        add("正值表示比上一版本快。只在两个版本使用同一套参数名时才能这样比较；没有这一列的记录，"
+            "是因为它的上一版本还不认识这些参数。")
+        add("")
+        add("| 场景 | " + " | ".join(
+            f"{r['version']} 对 {r['comparison']['baseline']}（{r.get('label', 'unlabelled')}）"
+            for r in compared) + " |")
+        add("|---|" + "---:|" * len(compared))
+        for scenario in scenarios(1):
+            cells = []
+            for record in compared:
+                change = next((c["change"] for c in record["comparison"]["changes"]
+                               if c["name"] == scenario["name"]), None)
+                cells.append("—" if change is None else f"{change:+.1%}")
+            add(f"| `{scenario['name']}` | " + " | ".join(cells) + " |")
+        add("")
     add("## 记录时的环境")
     add("")
     add("| 版本 | 来源 | 记录时间 | 提交 | 系统 | CPU | 核数 |")
@@ -581,7 +609,15 @@ def main():
             slower = [(name, change) for name, _, _, change in changes
                       if change < -options.threshold / 100]
             if options.record:
-                target = write_record(version, options.label, candidate_rows, options.runs, options.force, options.commit)
+                comparison = {
+                    "baseline": base_version,
+                    "changes": [
+                        {"name": name, "change": round(change, 4)}
+                        for name, _, _, change in changes
+                    ],
+                }
+                target = write_record(version, options.label, candidate_rows, options.runs,
+                                      options.force, options.commit, comparison)
                 if target:
                     write_table()
                     print(f"\nwrote {target} and {DOC}")
