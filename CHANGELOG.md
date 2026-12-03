@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 新增
+
+- **新增（性能记录）**：`perf/bench.py` 在确定性输入上端到端测量 release 二进制，覆盖 10 个场景（JSON 进出、两次阶段转换、重组、过滤、CSV 输出、来源包装、`slurp()` 聚合、文本正则、CSV 解析、目录发现），每个场景取 5 次中最好的一次。每个版本发布前用 `--record` 记录一次，结果在 `perf/results/<版本>.json`，汇总表是 `docs/performance.md`，由 CI 的 `--check` 保证不过期。`--compare` 对比两个版本的记录，并在两边机器不同时提示；`--baseline` 在同一台机器上交替测量两个二进制，用来判断一次具体的改动是变快还是变慢。仓库里此前没有任何性能测试；已为 0.5.0 补上第一条记录。CI 另用小规模输入确认脚本在 Linux 和 Windows 上都能运行。
+
 ### 变更
 
 - **空结果的警告写出补救办法**：`no input files matched`、`no input files left after --fuzzy/--path-regex filtering`、`processed N file(s), 0 results` 三条警告的末尾现在都会写明 `add --require-match to make an empty result fail`。此前空结果返回 0，警告里又没有行动指引，在 CI 里看起来和成功没有区别。退出码的约定不变，空结果是否失败仍然由 `--require-match` 决定。已经指定 `--require-match` 时警告不再重复提示。来源：一位 Agent 用户的反馈，它把「给了空目录却返回 0」当成缺陷上报。

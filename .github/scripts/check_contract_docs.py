@@ -17,6 +17,7 @@ DOCS = [
     "src/cli.rs",
     "docs/cli-design.md",
     "docs/path-spec-design.md",
+    "docs/performance.md",
 ]
 
 REQUIRED = DOCS + [
@@ -24,6 +25,7 @@ REQUIRED = DOCS + [
     "fuzz/Cargo.lock",
     "fuzz/Cargo.toml",
     "LICENSE",
+    "perf/bench.py",
     ".github/workflows/ci.yml",
     ".github/workflows/release.yml",
     ".github/scripts/check_test_count.py",

@@ -334,19 +334,32 @@ $env:UX_BLESS='1'; cargo test --test snapshot; Remove-Item Env:\UX_BLESS   # Pow
 UX_BLESS=1 cargo test --test snapshot                                        # bash
 ```
 
+性能由 `perf/bench.py` 测量：它在固定输入上运行 release 二进制，覆盖 10 个典型场景，每个场景取 5 次中最好的一次。每个版本在发布前记录一次，结果保存在 `perf/results/<版本>.json`，汇总表是 `docs/performance.md`：
+
+```powershell
+python perf/bench.py                    # 只测量并打印
+python perf/bench.py --record           # 发布前记录当前版本，并刷新汇总表
+python perf/bench.py --compare perf/results/0.5.0.json perf/results/0.6.0.json   # 对比两个版本的记录
+python perf/bench.py --baseline <旧版本的二进制>                                 # 在同一台机器上交替测量两个二进制
+```
+
+数字只在产生它的那台机器上有意义。每条记录都带着环境信息，跨版本对比前先确认环境一致。最可靠的办法是 `--baseline`：它让两个二进制在同一台机器上交替运行，差值不受机器差异的影响。CI 只用小规模输入确认脚本能运行，并用 `--check` 保证汇总表与记录一致；不在共享的 CI 机器上记录数字。
+
 ## 发布流程
 
 版本由 tag 驱动的 GitHub Actions（`.github/workflows/release.yml`）发布，不需要本地上传二进制：
 
 ```powershell
-python .github/scripts/check_release_version.py   # tag / manifest / 文档 / 二进制一致性
+cargo build --release --locked
+python perf/bench.py --record                       # 记录这个版本的性能，每个版本一次
+python .github/scripts/check_release_version.py     # tag / manifest / 文档 / 二进制一致性
 git tag v0.5.0
-git push origin v0.5.0                            # 推送 v* tag 触发 Release workflow
+git push origin v0.5.0                              # 推送 v* tag 触发 Release workflow
 ```
 
 推送 `v*` tag 时（也可用 `workflow_dispatch` 指定 tag 重跑），workflow 用 Rust 1.88 在 Linux x86_64、Windows x86_64、macOS x86_64 / arm64 四个 runner 上执行 `cargo build --release --locked --target ...`；`.github/scripts/check_release_version.py` 先校验 `Cargo.toml`、`Cargo.lock`、`fuzz/Cargo.lock`、`CHANGELOG.md`、`README.md`、`docs/cli-design.md` 与 `ux --version` 全部对齐，随后 `.github/scripts/package_release.py` 打包为 `ux-<version>-<target>.tar.gz` / `.zip`。包内含 `ux`（Windows 为 `ux.exe`）、`README.md`、`LICENSE`、`CHANGELOG.md` 与 `docs/`。发布 job 会重算每个包的哈希、生成 `SHA256SUMS`、核对四个平台产物齐全，再把 CHANGELOG 中该版本的说明作为 Release 正文一并发布。
 
-下载后先对照 `SHA256SUMS` 中的同名条目校验压缩包哈希（Linux `sha256sum <file>`、macOS `shasum -a 256 <file>`、Windows `Get-FileHash -Algorithm SHA256 <file>`），再解压使用。同一脚本也可在本地打包：`python .github/scripts/package_release.py --version 0.4.1 --target x86_64-pc-windows-msvc --binary target/release/ux.exe --format zip`。
+下载后先对照 `SHA256SUMS` 中的同名条目校验压缩包哈希（Linux `sha256sum <file>`、macOS `shasum -a 256 <file>`、Windows `Get-FileHash -Algorithm SHA256 <file>`），再解压使用。同一脚本也可在本地打包：`python .github/scripts/package_release.py --version 0.5.0 --target x86_64-pc-windows-msvc --binary target/release/ux.exe --format zip`。
 
 ## 已知限制
 

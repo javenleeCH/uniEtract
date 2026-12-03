@@ -70,3 +70,10 @@ jobs:
         run: python sample/smoke.py
       - name: Sample cases checklist is up to date
         run: python sample/export_cases.py --check
+      - name: Performance harness smoke
+        # Small inputs and a single run only prove that the harness works on
+        # this OS. Real numbers are recorded on one named machine, never on a
+        # shared CI runner, so nothing is measured for its own sake here.
+        run: python perf/bench.py --quick --runs 1
+      - name: Performance table matches the recorded versions
+        run: python perf/bench.py --check
