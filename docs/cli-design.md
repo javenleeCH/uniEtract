@@ -152,7 +152,8 @@ Rust 测试共 **249 项**：
 工程门禁：
 
 - `sample/smoke.py` 54 条冒烟；`sample/export_cases.py --check` 保证 `sample/CASES.md` 与用例同步。
-- `perf/bench.py`：在确定性输入上端到端测量 release 二进制，10 个场景各取 5 次中最好的一次。`--record` 把结果写入 `perf/results/<版本>.json` 并生成 `docs/performance.md`，每个版本发布前记录一次；`--check` 保证汇总表与记录一致（CI）。`--compare` 对比两份记录，并在两边机器不同时提示；`--baseline` 在同一台机器上交替测量两个二进制，是判断一次改动快慢的可靠办法。CI 只用 `--quick` 确认脚本能在该系统上运行，不在共享的 CI 机器上记录数字。
+- `perf/bench.py`：在确定性输入上端到端测量 release 二进制，10 个场景各取 5 次中最好的一次。记录按「版本@来源」存放在 `perf/results/`，汇总表是 `docs/performance.md`；`--check` 保证汇总表与记录一致（CI），`--compare` 对比两份记录并在两边机器不同时提示，`--baseline` 在同一台机器上交替测量两个二进制，是判断一次改动快慢的可靠办法。
+- `.github/workflows/performance.yml`：每次推送、PR 和打 tag 时完整测量。它在同一个任务里构建上一个版本与当前版本，用 `--baseline` 交替运行两者，当前版本慢超过 20% 即失败——共享的 CI 机器每次快慢不同，只有同机交替测得的差值才可信。打 tag 时（或手动指定一个 tag 时）把记录以来源 `github-ubuntu-latest` 提交回 master，每个版本一条，使各版本之间可以互相比较。CI verify 里另用小规模输入确认脚本在 Linux 和 Windows 上都能运行。
 - `.github/scripts/check_contract_docs.py`：断言必需文件存在、扫描过期契约文案、校验 12 个 NativeHeap 夹具。
 - `.github/scripts/check_test_count.py`：让 cargo 报出全部测试可执行文件，逐个 `--list` 取数量，按位置与上表逐行对账；脚本里不写死任何数字，`--write` 刷新上表，`--selftest` 离线自检解析逻辑。
 - `.github/scripts/check_skill_zip.py`：校验 `dist/ux-extract.zip` 与 `.agents/skills/ux-extract/` 逐文件（名称与 sha256）一致；`--write` 确定性地重建。

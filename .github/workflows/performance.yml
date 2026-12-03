@@ -1,0 +1,117 @@
+name: Performance
+
+# Measures every push and compares it with the previous release on the same
+# machine. Shared CI runners differ from run to run, so a plain number from
+# one run says little about a change: the benchmark alternates the previous
+# release's binary and the current one in the same job, and only that
+# difference decides whether the change made ux slower.
+#
+# A tag push also records the release: perf/results/<version>@<label>.json is
+# committed back to master, so every version has one record measured on the
+# same runner family and the versions can be compared with each other.
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      record_tag:
+        description: "Record this tag's release build (for example v0.5.0). Leave empty to measure the commit that started the run."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Measure and compare with the previous release
+    runs-on: ubuntu-latest
+    permissions:
+      # Only the step that commits a record back to master needs write access.
+      contents: write
+    env:
+      LABEL: github-ubuntu-latest
+      THRESHOLD: "20"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The previous tag must be in the checkout for the comparison build.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Decide what to measure and what to compare it with
+        id: plan
+        shell: bash
+        run: |
+          record_tag="${{ github.event.inputs.record_tag }}"
+          if [ -n "$record_tag" ]; then
+            git checkout --detach "$record_tag"
+          fi
+          # The previous release is the newest tag among HEAD's ancestors,
+          # leaving out a tag that points at HEAD itself.
+          here="$(git tag --points-at HEAD --sort=-v:refname | head -1)"
+          previous="$(git tag --merged HEAD --sort=-v:refname | grep -vx "$here" | head -1)"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          record=false
+          if [ -n "$record_tag" ] || [ -n "$here" ] || [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            record=true
+          fi
+          echo "record=$record" >> "$GITHUB_OUTPUT"
+          echo "tag at HEAD: ${here:-none}"
+          echo "previous release: ${previous:-none}"
+          echo "record this run: $record"
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Build the previous release
+        if: steps.plan.outputs.previous != ''
+        shell: bash
+        run: |
+          git worktree add --detach ../previous "${{ steps.plan.outputs.previous }}"
+          cd ../previous
+          cargo build --release --locked
+
+      - name: Measure
+        shell: bash
+        run: |
+          args=(--binary target/release/ux --runs 5 --markdown)
+          if [ -n "${{ steps.plan.outputs.previous }}" ]; then
+            args+=(--baseline ../previous/target/release/ux --fail-on-regression --threshold "$THRESHOLD")
+          fi
+          if [ "${{ steps.plan.outputs.record }}" = true ]; then
+            args+=(--record --label "$LABEL")
+          fi
+          # `shell: bash` gives pipefail, so a regression fails this step
+          # even though the output also goes to the job summary.
+          python perf/bench.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the record in the repository
+        # Runs after a regression too: the measurement is still worth keeping.
+        if: always() && steps.plan.outputs.record == true
+        shell: bash
+        run: |
+          version="$(target/release/ux --version | awk '{print $2}')"
+          file="perf/results/${version}@${LABEL}.json"
+          if [ ! -f "$file" ]; then
+            echo "no record was written for ${version}"
+            exit 1
+          fi
+          git fetch origin master
+          if git cat-file -e "origin/master:$file" 2>/dev/null; then
+            echo "${file} is already on master; nothing to commit"
+            exit 0
+          fi
+          git checkout -B master origin/master
+          python perf/bench.py --table
+          git add "$file" docs/performance.md
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "perf: record ${version} on GitHub CI [skip ci]"
+          git push origin HEAD:master

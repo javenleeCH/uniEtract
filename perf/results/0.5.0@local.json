@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "version": "0.5.0",
+  "label": "local",
   "recorded_at": "2026-12-03T16:06:27+08:00",
   "commit": "dec8f05ab8ab1bde6eff26660854c4b796e53fff",
   "environment": {

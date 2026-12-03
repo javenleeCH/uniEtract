@@ -28,6 +28,7 @@ REQUIRED = DOCS + [
     "perf/bench.py",
     ".github/workflows/ci.yml",
     ".github/workflows/release.yml",
+    ".github/workflows/performance.yml",
     ".github/scripts/check_test_count.py",
     ".github/scripts/check_fuzz_manifest.py",
     ".github/scripts/check_release_version.py",

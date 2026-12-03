@@ -3,7 +3,7 @@
 
 Usage (from anywhere):
     python perf/bench.py                              # measure and print a table
-    python perf/bench.py --record                     # also write perf/results/<version>.json
+    python perf/bench.py --record                     # also write perf/results/<version>@<label>.json
                                                       # and refresh docs/performance.md
     python perf/bench.py --only regex                 # only scenarios whose name contains "regex"
     python perf/bench.py --baseline target/release/ux # A/B against another binary, same machine
@@ -20,11 +20,13 @@ How to read the numbers:
 - Each scenario is repeated --runs times and the best wall time is reported
   (the median is kept in the record). For a CPU-bound process on a machine
   with other activity, best-of-N is the estimate that varies least.
-- Absolute numbers belong to the machine that produced them. A record stores
-  the environment next to the measurements, and a comparison between records
-  says when the environments differ. The comparison that does not depend on
-  the machine is --baseline: it alternates the two binaries on the same input
-  in the same minute, so both see the same noise.
+- Absolute numbers belong to the machine that produced them. A record carries
+  a label (default "local") and the environment next to the measurements;
+  the summary table gives every source its own column, and a comparison
+  between records says when the environments differ. The comparison that does
+  not depend on the machine is --baseline: it alternates the two binaries on
+  the same input in the same minute, so both see the same noise. That is also
+  how CI decides whether a change made ux slower.
 - --quick exists to check that the harness still runs; its numbers are too
   small to mean anything and cannot be recorded.
 
@@ -36,12 +38,13 @@ import argparse
 import json
 import os
 import platform
+import re
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 PERF = Path(__file__).resolve().parent
@@ -49,6 +52,9 @@ REPO = PERF.parent
 RESULTS = PERF / "results"
 DOC = REPO / "docs" / "performance.md"
 SCHEMA = 1
+# The one scenario whose input is a directory tree: its bytes say nothing
+# about the work, so it is reported in files per second.
+FILES_SCENARIO = "discover/list"
 
 
 # ---------------------------------------------------------------- inputs
@@ -157,7 +163,7 @@ def scenarios(scale):
             "data": lambda: csv_rows(csv_n),
         },
         {
-            "name": "discover/list",
+            "name": FILES_SCENARIO,
             "note": "在 40 个子目录里发现 2000 个文件，只列清单不读内容",
             "records": files,
             "files": files,
@@ -213,18 +219,11 @@ def one_run(binary, args, stdin, root, sink, errors):
         return time.perf_counter() - start, code
 
 
-def timed_runs(binary, args, stdin, root, runs):
-    """Best and median wall time over `runs` runs of one binary."""
-    times = []
-    with open(os.devnull, "wb") as sink, tempfile.TemporaryFile() as errors:
-        for _ in range(runs):
-            elapsed, code = one_run(binary, args, stdin, root, sink, errors)
-            if code != 0:
-                errors.seek(0)
-                raise SystemExit(f"{Path(binary).name} exited {code} for {args}: "
-                                 f"{errors.read().decode(errors='replace').strip()}")
-            times.append(elapsed)
-    return min(times), statistics.median(times)
+def check_exit(binary, args, code, errors):
+    if code != 0:
+        errors.seek(0)
+        raise SystemExit(f"{Path(binary).name} exited {code} for {args}: "
+                         f"{errors.read().decode(errors='replace').strip()}")
 
 
 def result_row(scenario, size, best, median):
@@ -241,21 +240,28 @@ def result_row(scenario, size, best, median):
 
 
 def measure(binary, chosen, runs, root):
+    """Best and median over `runs` runs of one binary, scenario by scenario."""
     rows = []
-    for scenario in chosen:
-        args, stdin, size = prepare(scenario, root)
-        best, median = timed_runs(binary, args, stdin, root, runs)
-        rows.append(result_row(scenario, size, best, median))
-        print(f"  {scenario['name']:<20} best {best:6.2f} s   "
-              f"{rows[-1]['mb_per_s']:8.2f} MB/s   {rows[-1]['records_per_s']:>10,.0f} records/s")
+    with open(os.devnull, "wb") as sink, tempfile.TemporaryFile() as errors:
+        for scenario in chosen:
+            args, stdin, size = prepare(scenario, root)
+            times = []
+            for _ in range(runs):
+                elapsed, code = one_run(binary, args, stdin, root, sink, errors)
+                check_exit(binary, args, code, errors)
+                times.append(elapsed)
+            rows.append(result_row(scenario, size, min(times), statistics.median(times)))
     return rows
 
 
 def against_baseline(baseline, candidate, chosen, runs, root):
-    """Alternate the two binaries on every run so both meet the same noise."""
-    print(f"\nA/B on one machine, {runs} interleaved runs each")
-    regressions = []
-    print(f"  {'scenario':<20} {'baseline':>10} {'candidate':>10} {'change':>8}")
+    """Alternate the two binaries on every run so both meet the same noise.
+
+    Returns (changes, candidate_rows): the relative throughput change per
+    scenario and the candidate's measurements, ready to be recorded.
+    """
+    changes = []
+    candidate_rows = []
     with open(os.devnull, "wb") as sink, tempfile.TemporaryFile() as errors:
         for scenario in chosen:
             args, stdin, size = prepare(scenario, root)
@@ -263,17 +269,53 @@ def against_baseline(baseline, candidate, chosen, runs, root):
             for _ in range(runs):
                 for binary, bucket in ((baseline, base_times), (candidate, cand_times)):
                     elapsed, code = one_run(binary, args, stdin, root, sink, errors)
-                    if code != 0:
-                        errors.seek(0)
-                        raise SystemExit(f"{Path(binary).name} exited {code} for {args}: "
-                                         f"{errors.read().decode(errors='replace').strip()}")
+                    check_exit(binary, args, code, errors)
                     bucket.append(elapsed)
             base = size / 1e6 / min(base_times)
             cand = size / 1e6 / min(cand_times)
-            change = cand / base - 1
-            print(f"  {scenario['name']:<20} {base:>8.2f} MB/s {cand:>8.2f} MB/s {change:>+8.1%}")
-            regressions.append((scenario["name"], change))
-    return regressions
+            changes.append((scenario["name"], base, cand, cand / base - 1 if base else 0.0))
+            candidate_rows.append(
+                result_row(scenario, size, min(cand_times), statistics.median(cand_times)))
+    return changes, candidate_rows
+
+
+# ---------------------------------------------------------------- reports
+
+def throughput(row):
+    """One measurement in the unit that says something about the scenario."""
+    if row["name"] == FILES_SCENARIO:
+        return f"{row['records_per_s']:,.0f} 文件/秒"
+    return f"{row['mb_per_s']:.2f} MB/s"
+
+
+def report_rows(rows, markdown):
+    if markdown:
+        print("| 场景 | 最快一次 | 吞吐量 | 记录/秒 |")
+        print("|---|---:|---:|---:|")
+        for row in rows:
+            print(f"| `{row['name']}` | {row['best_s']:.2f} s | {throughput(row)} | "
+                  f"{row['records_per_s']:,.0f} |")
+        return
+    for row in rows:
+        print(f"  {row['name']:<20} best {row['best_s']:6.2f} s   {throughput(row):>16}   "
+              f"{row['records_per_s']:>10,.0f} records/s")
+
+
+def report_changes(changes, base_version, cand_version, markdown):
+    if markdown:
+        print(f"\n与 {base_version} 在同一台机器上交替测量，当前版本 {cand_version}：\n")
+        print("| 场景 | 基线 | 当前 | 变化 |")
+        print("|---|---:|---:|---:|")
+        for name, base, cand, change in changes:
+            unit = "文件/秒" if name == FILES_SCENARIO else "MB/s"
+            print(f"| `{name}` | {base:,.0f} {unit} | {cand:,.0f} {unit} | {change:+.1%} |")
+        return
+    print(f"\nA/B on one machine, {len(changes)} scenario{'' if len(changes) == 1 else 's'}, alternating runs")
+    print(f"  baseline {base_version}, candidate {cand_version}")
+    print(f"  {'scenario':<20} {'baseline':>14} {'candidate':>14} {'change':>8}")
+    for name, base, cand, change in changes:
+        unit = "files/s" if name == FILES_SCENARIO else "MB/s"
+        print(f"  {name:<20} {base:>10,.0f} {unit:<3} {cand:>10,.0f} {unit:<3} {change:>+8.1%}")
 
 
 # ---------------------------------------------------------------- records
@@ -316,16 +358,49 @@ def git_head():
         return None
 
 
+def slug(label):
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "unlabelled"
+
+
+def record_path(version, label):
+    return RESULTS / f"{version}@{slug(label)}.json"
+
+
 def load(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def version_key(version):
+    return [int(part) for part in re.findall(r"\d+", version)]
+
+
 def records():
-    """Every stored record, oldest version first."""
+    """Every stored record: oldest version first, local before other sources."""
     found = []
-    for path in RESULTS.glob("*.json"):
+    for path in sorted(RESULTS.glob("*.json")):
         found.append(load(path))
-    return sorted(found, key=lambda record: [int(part) for part in record["version"].split(".")])
+    return sorted(found, key=lambda r: (version_key(r["version"]), r.get("label", "")))
+
+
+def write_record(version, label, rows, runs, force):
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    target = record_path(version, label)
+    if target.exists() and not force:
+        print(f"{target} already exists; pass --force to replace it", file=sys.stderr)
+        return None
+    record = {
+        "schema": SCHEMA,
+        "version": version,
+        "label": label,
+        "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "commit": git_head(),
+        "environment": environment(),
+        "runs": runs,
+        "scenarios": rows,
+    }
+    target.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n",
+                      encoding="utf-8", newline="\n")
+    return target
 
 
 def same_machine(left, right):
@@ -333,10 +408,15 @@ def same_machine(left, right):
     return all(left["environment"].get(key) == right["environment"].get(key) for key in keys)
 
 
-def compare(base, cand, threshold, fail):
+def compare(base, cand, threshold):
+    """Print one line per scenario; return those slower than `threshold` percent."""
     base_rows = {row["name"]: row for row in base["scenarios"]}
     cand_rows = {row["name"]: row for row in cand["scenarios"]}
-    print(f"\n{cand['version']} against {base['version']}")
+
+    def name_of(record):
+        return f"{record['version']} ({record.get('label', 'unlabelled')})"
+
+    print(f"\n{name_of(cand)} against {name_of(base)}")
     if not same_machine(base, cand):
         print("  NOTE: the two records come from different machines; the changes below mix "
               "code changes with hardware differences.\n"
@@ -347,11 +427,11 @@ def compare(base, cand, threshold, fail):
         before = base_rows.get(name)
         after = cand_rows.get(name)
         if not before or not after:
-            print(f"  {name:<20} {'-' if not before else format(before['mb_per_s'], '.2f'):>10} "
-                  f"{'-' if not after else format(after['mb_per_s'], '.2f'):>10} {'n/a':>8}")
+            shown = "-" if not before else throughput(before)
+            print(f"  {name:<20} {shown:>10} {'n/a':>19}")
             continue
         change = after["mb_per_s"] / before["mb_per_s"] - 1 if before["mb_per_s"] else 0.0
-        print(f"  {name:<20} {before['mb_per_s']:>10.2f} {after['mb_per_s']:>10.2f} {change:>+8.1%}")
+        print(f"  {name:<20} {throughput(before):>10} {throughput(after):>19} {change:>+8.1%}")
         if change < -threshold / 100:
             slower.append((name, change))
     return slower
@@ -359,14 +439,12 @@ def compare(base, cand, threshold, fail):
 
 # ---------------------------------------------------------------- table
 
-def cell(row, scenario):
-    """Table cell for one measurement: throughput, or files per second when
-    the input is a directory tree whose bytes say nothing about the work."""
-    if row is None:
-        return "—"
-    if "files" in scenario:
-        return f"{row['records_per_s']:,.0f} 文件/秒"
-    return f"{row['mb_per_s']:.2f}"
+def column_title(record):
+    return f"{record['version']}（{record.get('label', 'unlabelled')}）"
+
+
+def cell(row):
+    return "—" if row is None else throughput(row)
 
 
 def render(found):
@@ -377,32 +455,35 @@ def render(found):
     add("> 本文件由 `python perf/bench.py --table` 从 `perf/results/` 下的记录生成，**请勿手工编辑**。")
     add("> 每个场景取 5 次运行中最好的一次，单位是输入吞吐量 MB/s（1 MB = 10<sup>6</sup> 字节）；"
         "目录发现场景的输入很小，按每秒发现的文件数计。")
-    add("> 数字只在产生它的机器上有意义。对比不同版本前先看下面的「环境」是否一致；不一致时改用 "
-        "`python perf/bench.py --baseline <旧版本的二进制>`，在同一台机器上交替测量。")
+    add("> 数字只在产生它的机器上有意义，所以每一列都标明了来源，不同来源的列之间不能直接比较。"
+        "`github-ubuntu-latest` 由 GitHub Actions 在打 tag 时自动记录，每个版本一条；"
+        "`local` 是在开发机上手动记录的。")
+    add("> 判断一次改动是变快还是变慢，用 `python perf/bench.py --baseline <旧版本的二进制>`："
+        "它在同一台机器上交替测量两个二进制，差值不受机器差异的影响。")
     add("")
     if not found:
-        add("还没有记录。发版前运行 `python perf/bench.py --record`。")
+        add("还没有记录。")
         return "\n".join(out) + "\n"
-    versions = [record["version"] for record in found]
     add("## 各版本吞吐量")
     add("")
-    add("| 场景 | 说明 | " + " | ".join(versions) + " |")
-    add("|" + "---|" * 2 + "---:|" * len(versions))
+    add("| 场景 | 说明 | " + " | ".join(column_title(r) for r in found) + " |")
+    add("|" + "---|" * 2 + "---:|" * len(found))
     for scenario in scenarios(1):
         cells = []
         for record in found:
             row = next((r for r in record["scenarios"] if r["name"] == scenario["name"]), None)
-            cells.append(cell(row, scenario))
+            cells.append(cell(row))
         add(f"| `{scenario['name']}` | {scenario['note']} | " + " | ".join(cells) + " |")
     add("")
     add("## 记录时的环境")
     add("")
-    add("| 版本 | 记录时间 | 提交 | 系统 | CPU | 核数 |")
-    add("|---|---|---|---|---|---:|")
+    add("| 版本 | 来源 | 记录时间 | 提交 | 系统 | CPU | 核数 |")
+    add("|---|---|---|---|---|---|---:|")
     for record in found:
         env = record["environment"]
         commit = record.get("commit") or "—"
-        add(f"| {record['version']} | {record['recorded_at'][:10]} | `{commit[:7]}` | "
+        add(f"| {record['version']} | {record.get('label', 'unlabelled')} | "
+            f"{record['recorded_at'][:10]} | `{commit[:7]}` | "
             f"{env['system']} | {env['cpu']} | {env['cores']} |")
     add("")
     return "\n".join(out) + "\n"
@@ -414,6 +495,11 @@ def write_table():
 
 # ---------------------------------------------------------------- main
 
+def regression_message(slower, threshold):
+    listed = ", ".join(f"{name} {change:+.1%}" for name, change in slower)
+    return f"regression over {threshold:.0f}%: {listed}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -421,22 +507,22 @@ def main():
     parser.add_argument("--only", help="run only scenarios whose name contains this text")
     parser.add_argument("--runs", type=int, default=5, help="runs per scenario, best is reported (default 5)")
     parser.add_argument("--quick", action="store_true", help="ten-times smaller inputs; a smoke run only")
-    parser.add_argument("--record", action="store_true", help="write perf/results/<version>.json and the table")
+    parser.add_argument("--record", action="store_true", help="write perf/results/<version>@<label>.json and the table")
+    parser.add_argument("--label", default="local", help="where the record comes from (default local)")
     parser.add_argument("--force", action="store_true", help="let --record replace an existing record")
     parser.add_argument("--baseline", help="also measure this binary, alternating with --binary (A/B)")
     parser.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"), help="compare two recorded result files")
     parser.add_argument("--threshold", type=float, default=15.0, help="percent slowdown that counts as a regression (default 15)")
     parser.add_argument("--fail-on-regression", action="store_true", help="exit 1 if any scenario is slower than --threshold")
+    parser.add_argument("--markdown", action="store_true", help="print the tables as Markdown (for a CI job summary)")
     parser.add_argument("--table", action="store_true", help="rewrite docs/performance.md from the records")
     parser.add_argument("--check", action="store_true", help="fail if docs/performance.md is stale")
     options = parser.parse_args()
 
     if options.compare:
-        slower = compare(load(options.compare[0]), load(options.compare[1]),
-                         options.threshold, options.fail_on_regression)
+        slower = compare(load(options.compare[0]), load(options.compare[1]), options.threshold)
         if slower and options.fail_on_regression:
-            print("\nregression over %.0f%%: %s" % (options.threshold,
-                  ", ".join(f"{name} {change:+.1%}" for name, change in slower)))
+            print("\n" + regression_message(slower, options.threshold))
             return 1
         return 0
     if options.table:
@@ -449,10 +535,13 @@ def main():
         if current != expected:
             print("docs/performance.md is stale; run `python perf/bench.py --table`", file=sys.stderr)
             return 1
-        print(f"docs/performance.md is up to date ({len(records())} record{'s' if len(records()) != 1 else ''})")
+        print(f"docs/performance.md is up to date ({len(records())} record{'' if len(records()) == 1 else 's'})")
         return 0
     if options.record and options.quick:
         print("--quick numbers cannot be recorded", file=sys.stderr)
+        return 2
+    if options.record and options.only:
+        print("--record needs every scenario; drop --only", file=sys.stderr)
         return 2
 
     binary = find_ux(options.binary)
@@ -466,8 +555,9 @@ def main():
         return 2
 
     version = version_of(binary)
+    env = environment()
     print(f"ux {version} at {binary}")
-    print(f"environment: {environment()['system']}, {environment()['cpu']}")
+    print(f"environment: {env['system']}, {env['cpu']}, {env['cores']} cores")
     with tempfile.TemporaryDirectory(prefix="ux-perf-") as folder:
         root = Path(folder)
         if options.baseline:
@@ -475,38 +565,29 @@ def main():
             if not baseline.is_file():
                 print(f"baseline binary not found: {baseline}", file=sys.stderr)
                 return 2
-            print(f"baseline: ux {version_of(baseline)} at {baseline}")
-            slower = against_baseline(baseline, binary, chosen, options.runs, root)
+            base_version = version_of(baseline)
+            print(f"baseline: ux {base_version} at {baseline}")
+            changes, candidate_rows = against_baseline(baseline, binary, chosen, options.runs, root)
+            report_changes(changes, base_version, version, options.markdown)
+            slower = [(name, change) for name, _, _, change in changes
+                      if change < -options.threshold / 100]
+            if options.record:
+                target = write_record(version, options.label, candidate_rows, options.runs, options.force)
+                if target:
+                    write_table()
+                    print(f"\nwrote {target} and {DOC}")
             if slower and options.fail_on_regression:
-                bad = [(name, change) for name, change in slower if change < -options.threshold / 100]
-                if bad:
-                    print("\nregression over %.0f%%: %s" % (options.threshold,
-                          ", ".join(f"{name} {change:+.1%}" for name, change in bad)))
-                    return 1
+                print("\n" + regression_message(slower, options.threshold))
+                return 1
             return 0
+
         rows = measure(binary, chosen, options.runs, root)
+        report_rows(rows, options.markdown)
         if options.record:
-            if options.only:
-                print("--record needs every scenario; drop --only", file=sys.stderr)
-                return 2
-            RESULTS.mkdir(parents=True, exist_ok=True)
-            target = RESULTS / f"{version}.json"
-            if target.exists() and not options.force:
-                print(f"{target} already exists; pass --force to replace it", file=sys.stderr)
-                return 2
-            record = {
-                "schema": SCHEMA,
-                "version": version,
-                "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-                "commit": git_head(),
-                "environment": environment(),
-                "runs": options.runs,
-                "scenarios": rows,
-            }
-            target.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n",
-                              encoding="utf-8", newline="\n")
-            write_table()
-            print(f"wrote {target} and {DOC}")
+            target = write_record(version, options.label, rows, options.runs, options.force)
+            if target:
+                write_table()
+                print(f"\nwrote {target} and {DOC}")
     return 0
 
 
